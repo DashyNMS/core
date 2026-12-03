@@ -1,7 +1,7 @@
 {
   "version": 1,
   "source": "DashyNMS/.github",
-  "revision": "747557ebdc1a9e032d7e591605a069799df906a9",
+  "revision": "05e5b2f04a2ed7b4df3efc875501e44e0d75b48c",
   "files": {
     ".github/workflows/issue-metadata.yml": "702121de1c8acc3e52fe4af94c403dc32c899b57f581f57d657d44e5344b5cc8",
     "scripts/issue_metadata.py": "eacb169461e9d7849e7de5cc9bc4c8656548f2dec3c189aabc62548959606a63",
@@ -14,13 +14,13 @@
     "scripts/tests/test_repository_policy.py": "e7f17ed07abaf4133aa2c3b49533816fc68894e5557280818563b22cc62e47b2",
     "scripts/tests/test_security_check.py": "5c5bfa891d05b15c27548fd3b29e7e173a36cab217cc0ef3baf673ebfb1d4655",
     "requirements-security.txt": "8ef792183a1829355f32a7ee0b4cf94e7d5b6360fd44edba687a811dd05240b9",
-    "CODE_OF_CONDUCT.md": "ddb20e005938e5f81c187c1d26ff56a9f92cffff71d2845e12285ac7872c39fd",
+    "CODE_OF_CONDUCT.md": "ba945f39a5f1eb6dc9a2fb130338eb7dfd8819faf1caf7a1c78a7616ca29c62e",
     ".github/pull_request_template.md": "1e0e3a1db7b6e2bdacc16b49bd8ae1724d026c0575a5f4125cadb6e3c62eff2d",
     ".github/ISSUE_TEMPLATE/bug_report.yml": "70ea457951adcd70a8649c88a1b3b70ce61a905c440c5a44bb7e679e2736a389",
     ".github/ISSUE_TEMPLATE/feature_request.yml": "bb07c7fd2066ed4e8042b2fbf617331a011c7408ff441b553140e599d4a4b4ec",
-    ".github/ISSUE_TEMPLATE/config.yml": "93cdc69e7100a6e88fe42800146a6e3882519b9d82332260a7b07bd07704d3f9",
+    ".github/ISSUE_TEMPLATE/config.yml": "41188a5fcf6417507069c978db35967e06fc3578d20f76e5c423c4c7ed962d92",
     ".github/CODEOWNERS": "58ce2b585838dd21da6b0400e86d791ed42b453b68d69c331758938f93dd1a1d",
-    "docs/REPOSITORY-STANDARDS.md": "b90856ddcae80189043ffd44fb07ee72cedc11f2f675ae628aa79c0c51892c3e"
+    "docs/REPOSITORY-STANDARDS.md": "9d94566e5cbc05039786300d6b197e72cf0e388916cca8dffc2977a1eb17ae7d"
   },
   "helpers": {
     "scripts/build_version.py": "b42e2aefdfdbfdabb6ebe60d21448152ff5c03c1f8121c5754c180233347619a"

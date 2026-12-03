@@ -114,7 +114,7 @@ contribution guidance readable without consulting agent instructions.
 
 Issue forms, the PR template, code of conduct and ownership rules share a source.
 Local contribution/accessibility/security files explain each product. Conduct
-reports go to the existing project contact, `dashynms@pckp.net`; vulnerabilities
+reports go to the project contact, `support@dashynms.net`; vulnerabilities
 use the affected repository's private reporting page. The maintainer handles both.
 
 `policy/labels.json` defines common names, colours and descriptions. From the
