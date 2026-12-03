@@ -6,7 +6,7 @@ accessibility conformance audit and do not claim WCAG conformance.
 
 Report a barrier through [a bug report](https://github.com/DashyNMS/core/issues/new?template=bug_report.yml&labels=accessibility).
 Include the version, platform, assistive technology and a minimal example with
-synthetic data. You can also contact [dashynms@pckp.net](mailto:dashynms@pckp.net)
+synthetic data. You can also contact [support@dashynms.net](mailto:support@dashynms.net)
 if a public report is unsuitable. The project maintainer reviews accessibility
 reports alongside other bugs and records verified limitations in linked issues.
 
