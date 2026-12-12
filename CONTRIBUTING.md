@@ -27,10 +27,12 @@ Add release notes when users or consumers would notice the change. Published
 versions stay immutable. Project-owned material uses the MIT licence in
 [LICENSE](LICENSE); retain upstream terms, notices and provenance.
 
-Set an organisation issue type, relevant category or topic labels, and a
-milestone for each new issue. Follow the shared
-[issue categorisation guidance](docs/REPOSITORY-STANDARDS.md#issue-categorisation)
-when choosing a milestone or filing through the API.
+Use the bug and feature forms, which supply an issue type and starter label.
+New issues without a milestone are assigned Unscheduled automatically; you can
+optionally propose one in the form for a maintainer to consider. Maintainers
+filing through the API set relevant category or topic labels and a milestone.
+Follow the shared
+[issue categorisation guidance](docs/REPOSITORY-STANDARDS.md#issue-categorisation).
 
 Every PR must reference an existing issue describing the bug or intended change.
 Create or find that issue before opening the PR, including for documentation,
