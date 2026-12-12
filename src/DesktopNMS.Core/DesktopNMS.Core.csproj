@@ -1,8 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <!-- net9.0 for the desktop app, net10.0 for DashyNMS Mobile and the MCP server. -->
-    <TargetFrameworks>net9.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>DesktopNMS.Core</RootNamespace>
     <AssemblyName>DesktopNMS.Core</AssemblyName>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
@@ -16,17 +15,7 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
 
-  <!-- Each target framework takes the Microsoft.Extensions line of its own
-       runtime. A newer major pulls in a System.Diagnostics.DiagnosticSource
-       the older runtime's HttpClient cannot load (11.x breaks every request
-       on net9.0), and it would force that major onto each app's own
-       Microsoft.Extensions packages. -->
-  <ItemGroup Condition="'$(TargetFramework)' == 'net9.0'">
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="9.0.23" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.23" />
-  </ItemGroup>
-
-  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+  <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.15" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.15" />
   </ItemGroup>

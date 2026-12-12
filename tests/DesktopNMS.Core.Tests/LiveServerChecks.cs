@@ -49,7 +49,7 @@ internal static class LiveServer
 /// $env:DASHYNMS_LIVE_URL = "https://librenms.example.net/"
 /// $env:DASHYNMS_LIVE_TOKEN = "..."
 /// $env:DASHYNMS_LIVE_ACCOUNT = "read-only"
-/// dotnet test tests/DesktopNMS.Core.Tests -f net9.0 --filter LiveServerChecks --logger "console;verbosity=detailed"
+/// dotnet test tests/DesktopNMS.Core.Tests -f net10.0 --filter LiveServerChecks --logger "console;verbosity=detailed"
 /// </code>
 /// Nothing is written to the server. The output is counts and versions only -
 /// no device names, addresses or hostnames - so it can be pasted onto the

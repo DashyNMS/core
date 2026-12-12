@@ -28,11 +28,9 @@ jobs:
         with:
           persist-credentials: false
 
-      # The .NET 9 runtime as well, for the net9.0 tests.
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-          dotnet-version: 9.0.x
 
       - name: Test
         run: dotnet test DashyNMS.Core.slnx -c Release

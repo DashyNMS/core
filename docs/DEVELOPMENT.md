@@ -2,7 +2,7 @@
 
 ## Requirements
 
-The .NET 10 SDK, and the .NET 9 runtime for the `net9.0` tests.
+The .NET 10 SDK.
 
 ## Build and test
 
