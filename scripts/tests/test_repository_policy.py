@@ -4,6 +4,7 @@ import unittest
 import io
 import json
 import tempfile
+import yaml
 from unittest.mock import patch
 
 PATH = Path(__file__).resolve().parents[1] / "repository_policy.py"
@@ -102,6 +103,16 @@ class WorkflowPolicyTests(unittest.TestCase):
             self.assertTrue(policy.workflow_errors(data, "metadata.yml"))
         data["on"] = ["push", "pull_request"]
         self.assertEqual([], policy.workflow_errors(data, "ci.yml"))
+
+    def test_pull_request_target_is_rejected_and_the_link_workflow_avoids_it(self):
+        data = {"on": {"pull_request_target": {"types": ["opened"]}}, "permissions": {"contents": "read"}, "jobs": {}}
+        self.assertTrue(any("blocks pull_request_target" in e for e in policy.workflow_errors(data, "link.yml")))
+        workflow = yaml.safe_load((Path(__file__).resolve().parents[2] /
+                                   ".github/workflows/link-dependency-issue.yml").read_text())
+        trigger = workflow.get("on", workflow.get(True))
+        self.assertEqual(trigger, {"pull_request": {"types": ["opened"]}})
+        self.assertIn("dependabot[bot]", workflow["jobs"]["link"]["if"])
+        self.assertEqual([], policy.workflow_errors(workflow, "link-dependency-issue.yml"))
 
     def test_both_workflow_extensions_and_reusable_permission_contracts(self):
         with tempfile.TemporaryDirectory() as folder:

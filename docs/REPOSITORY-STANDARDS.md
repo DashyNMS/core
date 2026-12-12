@@ -31,9 +31,11 @@ Every PR must reference an earlier issue describing the bug or intended change.
 CI checks the issue exists and predates new PRs. Existing PRs still need an issue,
 but the creation-order rule starts at the adoption time recorded in
 `.github/repository-config.json`; old PRs cannot acquire an earlier history. Each repository has an earlier,
-ongoing dependency-maintenance issue. A narrowly scoped `pull_request_target`
-workflow links that issue to new Dependabot PRs using
-`DEPENDENCY_MAINTENANCE_ISSUE`; it only edits metadata and never checks out PR code.
+ongoing dependency-maintenance issue. A narrowly scoped `pull_request` workflow
+links that issue to new Dependabot PRs using `DEPENDENCY_MAINTENANCE_ISSUE`; it
+only edits metadata and never checks out PR code. Dependabot's branches live in
+the repository, so the run can be granted the write it needs. GitHub blocks
+`pull_request_target` on public repositories by default, so the policy rejects it.
 The policy check validates the configured earlier maintenance issue directly for
 Dependabot, so it does not depend on the body edit or another workflow run.
 Edits made with GITHUB_TOKEN do not trigger a replacement run.

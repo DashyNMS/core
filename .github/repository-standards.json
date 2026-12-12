@@ -1,17 +1,17 @@
 {
   "version": 1,
   "source": "DashyNMS/.github",
-  "revision": "9a0516e1bd85dc22841875365b055603a62ae295",
+  "revision": "243b2a318693d8b0f4019758a5abd4d6f132ce3a",
   "files": {
     ".github/workflows/issue-metadata.yml": "fe4a59238200f9b50da4d8be4815256f58e91b215525530fefbd5566c932f5b8",
     "scripts/issue_metadata.py": "a1b3afd2a64bd930162ce05c8e8adda9086c6c25b53cbd958d0011d1166491ed",
     "scripts/tests/test_issue_metadata.py": "4c558786c93eb2f250d324012a7ec13f947b8a3fabca3f336eb96e3ce7b06f74",
-    ".github/workflows/link-dependency-issue.yml": "aa445540e0fbccad3ae13395c11a61b9a56881bfcddcaadeccb2b5e9c673c183",
+    ".github/workflows/link-dependency-issue.yml": "70d306b55098d0f12d8c3279d8ba4adc78ebdfbe2898916c133764a9894e8196",
     "scripts/security_filters.py": "6de234c9218f8e5f21cf9f4b0c32bb9cf07b3da606c1f88b2f601ebf62012cbf",
     "scripts/tests/test_security_filters.py": "c782ea002970f2272e5d144549209f8881049ca97bfb692ee926a49bcf8af2c7",
-    "scripts/repository_policy.py": "4be007c4b4af9ddc98d7e76afe1f568b38b9427fd0fd26bb1a17d4ed426ed7ad",
+    "scripts/repository_policy.py": "7f85383b9b0b559b3ad4515081b51060a5c8b81823eb48be0981ca284d2eea8f",
     "scripts/security_check.py": "2f39fb758588b909933df3fb5ca4bd72bfb4b7ca564db9fe6cf4dd703440d46c",
-    "scripts/tests/test_repository_policy.py": "e7f17ed07abaf4133aa2c3b49533816fc68894e5557280818563b22cc62e47b2",
+    "scripts/tests/test_repository_policy.py": "5453b369ec8bcd05f6122c88fb97d8e14d922d54875785a56a66f58e8e73cb40",
     "scripts/tests/test_security_check.py": "5c5bfa891d05b15c27548fd3b29e7e173a36cab217cc0ef3baf673ebfb1d4655",
     "requirements-security.txt": "8ef792183a1829355f32a7ee0b4cf94e7d5b6360fd44edba687a811dd05240b9",
     "CODE_OF_CONDUCT.md": "ba945f39a5f1eb6dc9a2fb130338eb7dfd8819faf1caf7a1c78a7616ca29c62e",
@@ -20,7 +20,7 @@
     ".github/ISSUE_TEMPLATE/feature_request.yml": "0eadaf4793288017567cd55214a168301e7aba6c60a03dd976be3af61ae789ae",
     ".github/ISSUE_TEMPLATE/config.yml": "41188a5fcf6417507069c978db35967e06fc3578d20f76e5c423c4c7ed962d92",
     ".github/CODEOWNERS": "58ce2b585838dd21da6b0400e86d791ed42b453b68d69c331758938f93dd1a1d",
-    "docs/REPOSITORY-STANDARDS.md": "e2a2bf56f16ee2bfed67659a4cd961056f359f6246b4e1185976f8cc9c69b389"
+    "docs/REPOSITORY-STANDARDS.md": "617ebf778da34238eab0e22a8ff106cdb4d27bf3dae235059f8cea298b02a905"
   },
   "helpers": {
     "scripts/build_version.py": "b42e2aefdfdbfdabb6ebe60d21448152ff5c03c1f8121c5754c180233347619a"
