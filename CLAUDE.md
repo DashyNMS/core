@@ -1,6 +1,6 @@
 # DashyNMS Core
 
-Shared, UI-free .NET library for the DashyNMS desktop app, DashyNMS Mobile and the MCP server. It targets `net9.0` and `net10.0` and is published as the `DashyNMS.Core` package on GitHub Packages; the assembly and namespaces are still `DesktopNMS.Core` (#1).
+Shared, UI-free .NET library for the DashyNMS desktop app, DashyNMS Mobile and the MCP server. It targets `net10.0` and is published as the `DashyNMS.Core` package on GitHub Packages; the assembly and namespaces are still `DesktopNMS.Core` (#1).
 
 - Every change is a consumer-facing API change. Say in the PR what desktop, mobile and MCP need to do, and version accordingly with semver; a breaking change is a major bump.
 - Front-end concerns stay out: no UI types or dispatcher. Events are raised on the thread that does the work; each app marshals.

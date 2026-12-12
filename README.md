@@ -32,7 +32,7 @@ DashyNMS Core is the plain .NET library behind [DashyNMS desktop](https://github
 
 ## Use it
 
-Core is published as the **`DashyNMS.Core`** package on GitHub Packages, for `net9.0` and `net10.0`. Add the feed to `nuget.config`:
+Core is published as the **`DashyNMS.Core`** package on GitHub Packages, for `net10.0`. Add the feed to `nuget.config`:
 
 ```xml
 <packageSources>
