@@ -31,9 +31,9 @@ Every DashyNMS repository builds the same way.
 | Workflow | When | Version |
 | --- | --- | --- |
 | **CI** (`ci.yml`) | every pull request, and first in each build below | none |
-| **Edge build** (`edge-build.yml`) | every commit to `main` | `2.0.0-edge.<build>` |
-| **Nightly build** (`nightly-build.yml`) | 00:00 UTC (GitHub may start it late) if `main` changed since the last nightly, or by hand | `2.0.0-nightly.<build>` |
-| **Release build** (`release-build.yml`) | a tag `v2.0.0` is pushed | `2.0.0` |
+| **Edge build** (`edge-build.yml`) | every commit to `main` | `2.1.0-edge.<build>` |
+| **Nightly build** (`nightly-build.yml`) | 00:00 UTC (GitHub may start it late) if `main` changed since the last nightly, or by hand | `2.1.0-nightly.<build>` |
+| **Release build** (`release-build.yml`) | a tag `v2.1.0` is pushed | `2.1.0` |
 | **CodeQL** and **Dependency submission** | as their names say | none |
 
 The three builds call `package.yml`, which packs `DashyNMS.Core`, attests its provenance and publishes it to GitHub Packages. `<build>` is the workflow's run number. A published version is never pushed over: if an edge or nightly publish fails part way, run the build again by hand. Check a package with `gh attestation verify <file> --repo DashyNMS/core`.
@@ -45,7 +45,7 @@ Renaming a workflow file starts its run number again from 1, which would repeat 
 **Releasing:** check that `docs/releases/<version>.md` reads well, then tag `main`'s newest commit and push only the tag:
 
 ```bash
-git tag v2.0.0 origin/main && git push origin v2.0.0
+git tag v2.1.0 origin/main && git push origin v2.1.0
 ```
 
 The tag has to match `<Version>` in `Directory.Build.props`. Don't create the release on GitHub first, because everyone watching would be told about an empty one: the build creates it at the end, with its [notes](#release-notes). Then raise `<Version>`, so later edge and nightly builds rank above the release.
@@ -53,7 +53,7 @@ The tag has to match `<Version>` in `Directory.Build.props`. Don't create the re
 If it fails there's no release:
 
 - **Nothing on `main` has to change:** run **Release build** by hand with the tag. The package, if it was already pushed from that commit, is kept after its provenance is checked.
-- **It needs a fix:** the tag has to be on `main`'s newest commit, so merge the fix, then move the tag: `git push --delete origin v2.0.0`, `git fetch origin`, `git tag -f v2.0.0 origin/main` and `git push origin v2.0.0`. If the package was already pushed, that version is used up: raise `<Version>` first.
+- **It needs a fix:** the tag has to be on `main`'s newest commit, so merge the fix, then move the tag: `git push --delete origin v2.1.0`, `git fetch origin`, `git tag -f v2.1.0 origin/main` and `git push origin v2.1.0`. If the package was already pushed, that version is used up: raise `<Version>` first.
 
 ### Release notes
 
