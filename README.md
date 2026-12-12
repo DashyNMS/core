@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://dashynms.net/assets/img/favicon.svg" alt="" width="96" height="96">
+  <img src="https://raw.githubusercontent.com/DashyNMS/website/main/assets/img/favicon.svg" alt="" width="96" height="96">
 </p>
 
 <h1 align="center">DashyNMS Core</h1>
