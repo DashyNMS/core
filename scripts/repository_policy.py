@@ -104,6 +104,10 @@ def workflow_errors(data, path, retained_credentials=()):
     if not isinstance(permissions, dict) or any(value == "write" for value in permissions.values()):
         errors.append(f"{path}: keep workflow permissions read-only; grant writes per job")
     privileged_event = is_privileged_workflow(data)
+    if privileged_event:
+        # GitHub's default Actions policy refuses to start these runs on public
+        # repositories, so the workflow fails on every PR without running.
+        errors.append(f"{path}: GitHub blocks pull_request_target on public repositories by default; use pull_request")
     for job_id, job in data.get("jobs", {}).items():
         for step in job.get("steps", []):
             uses = step.get("uses", "")
