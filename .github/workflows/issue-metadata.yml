@@ -15,7 +15,29 @@ permissions:
   issues: read
 
 jobs:
+  default-milestone:
+    name: Default new issues to Unscheduled
+    # Preserve deliberate removals made while a creation-time run was queued.
+    if: github.event_name == 'issues' && github.event.action == 'opened' && github.event.issue.milestone == null
+    permissions:
+      contents: read
+      issues: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Assign missing milestone
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: python3 scripts/issue_metadata.py --assign-unscheduled --repository "$GITHUB_REPOSITORY" --issue "$ISSUE"
+
   validate:
+    needs: default-milestone
+    if: ${{ !cancelled() && (needs.default-milestone.result == 'success' || needs.default-milestone.result == 'skipped') }}
     name: Verify issue classification
     runs-on: ubuntu-latest
     timeout-minutes: 5

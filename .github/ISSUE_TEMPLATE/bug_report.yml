@@ -6,14 +6,12 @@ labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: "If you can edit issue metadata, check the type and labels and choose a milestone. Otherwise propose a milestone below for a maintainer to assign."
+      value: "New issues without a milestone are assigned Unscheduled automatically. You can suggest a milestone below for a maintainer to consider."
   - type: input
     id: milestone
     attributes:
       label: Proposed milestone
-      description: Choose a planned release, Maintenance for ongoing work, or Unscheduled if no release is agreed.
-    validations:
-      required: true
+      description: "Optional: suggest a planned release or Maintenance for ongoing work. Leave blank if no release is agreed."
   - type: markdown
     attributes:
       value: "For a vulnerability, use Security → Report a vulnerability. Use synthetic names and documentation addresses; remove credentials and customer details from logs and screenshots."

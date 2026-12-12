@@ -135,15 +135,18 @@ coordinated production-package pin policy are intentional exceptions.
 ## Issue categorisation
 
 Every new issue needs an organisation issue type (usually Bug, Feature or Task),
-at least one relevant category or topic label, and a deliberately assigned
-milestone. Choose a release milestone when the work is committed to that release.
+at least one relevant category or topic label, and a milestone. Choose a release
+milestone when the work is committed to that release.
 Use **Maintenance** for recurring work and **Unscheduled** for work awaiting a
 release decision. Set up those milestones in the repository before using them.
 Review label relevance during triage. Workflow status labels alone are insufficient.
 
-Bug and feature forms supply a type and starter label and ask for a proposed
-milestone. Maintainers apply the actual metadata when contributors lack sidebar
-access. A proposal in the body cannot fill a sidebar field.
+Bug and feature forms supply a type and starter label. A proposed milestone is
+optional; new issues without an existing milestone default to **Unscheduled**.
+The workflow uses the repository's existing open Unscheduled milestone and fails
+with an actionable error if it is missing. It never creates milestones or uses
+the proposed text as a sidebar assignment. Maintainers review proposals during
+triage.
 
 People, agents and automation use the same rules. For API creation, send the
 type name, existing label names and repository-local milestone number with the
@@ -156,8 +159,21 @@ the metadata and creating the issue, verify it with:
 gh api "repos/$REPOSITORY/issues/$ISSUE_NUMBER" | python3 scripts/issue_metadata.py
 ```
 
-The read-only **Issue metadata** workflow checks newly opened or reclassified
-issues and lists missing fields as errors in the Actions run. Update the sidebar
+The **Issue metadata** workflow defaults missing milestones only on issue
+creation, then checks the current metadata. An issue must have no milestone in
+both the original opened event and the live issue to qualify. This preserves a
+deliberate removal made before a queued run starts when the issue was created
+with a milestone. Only the creation-time job has
+`issues: write`; validation remains read-only. It fetches the live issue before
+writing to preserve milestones assigned while the run queued. Subsequent events,
+including removal, reassignment, reopening, transfer and manual checks, only
+validate: removing a milestone never automatically restores Unscheduled. When
+moving issues between milestones, assign the destination directly to avoid an
+intermediate validation error. Like any read-then-write API operation, the
+creation-time default cannot exclude a concurrent edit between its final read
+and update.
+
+Validation lists missing fields as errors in the Actions run. Update the sidebar
 to resolve them. Run the workflow manually with the issue number to recheck
 metadata. Workflows creating issues with `GITHUB_TOKEN` must run the verifier
 themselves because GitHub suppresses most webhook-triggered runs for that token.
