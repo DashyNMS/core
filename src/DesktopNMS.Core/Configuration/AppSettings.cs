@@ -239,8 +239,59 @@ public sealed class AppSettings
     /// </summary>
     public bool OverrideSensorLimitsWithAppThresholds { get; set; }
 
-    /// <summary>Widgets laid out on the Dashboard tab (grid position/span, title, type, and - for a Sensors widget - which sensors it shows).</summary>
-    public List<DashboardWidget> DashboardWidgets { get; set; } = new();
+    private List<DashboardWidget> _legacyDashboardWidgets = new();
+
+    /// <summary>
+    /// The default dashboard's widgets (grid position/span, title, type, and -
+    /// for a Sensors widget - which sensors it shows). Still stored on its own
+    /// now that there are several <see cref="Dashboards"/> (desktop#93), so
+    /// DashyNMS Mobile and older desktop builds keep reading one layout: it is
+    /// the same list as the default dashboard's, never a copy. Before
+    /// <see cref="Normalise"/> has seen a settings file from before several
+    /// dashboards, it holds that file's single layout.
+    /// </summary>
+    [JsonIgnore]
+    public List<DashboardWidget> DashboardWidgets
+    {
+        get => DefaultDashboard?.Widgets ?? _legacyDashboardWidgets;
+        set
+        {
+            if (DefaultDashboard is { } dashboard)
+            {
+                dashboard.Widgets = value ?? new List<DashboardWidget>();
+            }
+            else
+            {
+                _legacyDashboardWidgets = value ?? new List<DashboardWidget>();
+            }
+        }
+    }
+
+    /// <summary>
+    /// <see cref="DashboardWidgets"/> as stored. Reading always lands in the
+    /// legacy list, whatever order the file's properties come in, and
+    /// <see cref="Normalise"/> decides: <see cref="Dashboards"/> win when the
+    /// file has them, so a hand edit that puts them first can't let this copy
+    /// overwrite a dashboard before <see cref="DefaultDashboardId"/> is read.
+    /// </summary>
+    [JsonInclude]
+    [JsonPropertyName("dashboardWidgets")]
+    internal List<DashboardWidget> StoredDashboardWidgets
+    {
+        get => DashboardWidgets;
+        set => _legacyDashboardWidgets = value ?? new List<DashboardWidget>();
+    }
+
+    /// <summary>Every dashboard, in the order the switcher lists them (desktop#93). Never empty once normalised.</summary>
+    public List<DashboardDefinition> Dashboards { get; set; } = new();
+
+    /// <summary>Which of <see cref="Dashboards"/> opens when the app starts; the first one when it names none that exists.</summary>
+    public string? DefaultDashboardId { get; set; }
+
+    /// <summary>The dashboard <see cref="DefaultDashboardId"/> names, or the first one; null only before a pre-#93 file is normalised.</summary>
+    [JsonIgnore]
+    public DashboardDefinition? DefaultDashboard =>
+        Dashboards?.FirstOrDefault(d => d.Id == DefaultDashboardId) ?? Dashboards?.FirstOrDefault();
 
     /// <summary>The empty Dashboard's welcome card (#233) was turned off with "Don't show again".</summary>
     public bool WelcomeDismissed { get; set; }
@@ -533,7 +584,11 @@ public sealed class AppSettings
         TemperatureThresholds = TemperatureThresholds.Clone(),
         FanSpeedThresholds = FanSpeedThresholds.Clone(),
         OverrideSensorLimitsWithAppThresholds = OverrideSensorLimitsWithAppThresholds,
+        // Before Dashboards, so a not-yet-normalised layout lands in the
+        // legacy list and a normalised one is replaced by the cloned default.
         DashboardWidgets = DashboardWidgets.Select(w => w.Clone()).ToList(),
+        Dashboards = Dashboards.Select(d => d.Clone()).ToList(),
+        DefaultDashboardId = DefaultDashboardId,
         WelcomeDismissed = WelcomeDismissed,
         RecentlyViewedDevices = RecentlyViewedDevices.Select(d => d.Clone()).ToList(),
         ShowRecentlyViewedDevices = ShowRecentlyViewedDevices,
@@ -624,7 +679,7 @@ public sealed class AppSettings
         {
             MapTileUrl = null;
         }
-        DashboardWidgets ??= new List<DashboardWidget>();
+        NormaliseDashboards();
 
         if (RecentlyViewedDeviceCount < 1) RecentlyViewedDeviceCount = 1;
         if (RecentlyViewedDeviceCount > MaxRecentlyViewedDeviceCount) RecentlyViewedDeviceCount = MaxRecentlyViewedDeviceCount;
@@ -655,10 +710,39 @@ public sealed class AppSettings
         TemperatureThresholds.Normalise(BandThresholdSettings.TemperatureDefaults());
         FanSpeedThresholds.Normalise(BandThresholdSettings.FanSpeedDefaults());
 
-        foreach (var widget in DashboardWidgets)
+    }
+
+    /// <summary>
+    /// Turns a pre-#93 file's single layout into the first dashboard, drops
+    /// duplicate ids a hand edit could leave, and points the default at a
+    /// dashboard that exists.
+    /// </summary>
+    private void NormaliseDashboards()
+    {
+        Dashboards ??= new List<DashboardDefinition>();
+        Dashboards.RemoveAll(d => d is null);
+        // A file from before several dashboards brings its one layout; a newer
+        // file's dashboardWidgets is only a copy of its default, so the
+        // dashboards win.
+        if (Dashboards.Count == 0)
         {
-            widget.Normalise();
+            Dashboards.Add(new DashboardDefinition { Widgets = _legacyDashboardWidgets ?? new List<DashboardWidget>() });
         }
+
+        _legacyDashboardWidgets = new List<DashboardWidget>();
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var dashboard in Dashboards)
+        {
+            dashboard.Normalise();
+            if (!seen.Add(dashboard.Id))
+            {
+                dashboard.Id = Guid.NewGuid().ToString("N");
+                seen.Add(dashboard.Id);
+            }
+        }
+
+        DefaultDashboardId = DefaultDashboard!.Id;
     }
 }
 
@@ -1079,6 +1163,15 @@ public sealed class DashboardWidget
     public const int MinColumnSpan = 6;
     public const int MinRowSpan = 4;
 
+    /// <summary>
+    /// Bounds well past any real screen, so a hand-edited or imported layout
+    /// can't make a widget's far edge overflow an int in
+    /// <see cref="DashboardGrid.Overlaps"/> and be placed on top of another.
+    /// </summary>
+    public const int MaxPosition = 10_000;
+
+    public const int MaxSpan = 1_000;
+
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
 
     /// <summary>e.g. "Sensors" - which kind of widget content to render.</summary>
@@ -1220,12 +1313,17 @@ public sealed class DashboardWidget
         if (Row < 0) Row = 0;
         if (ColumnSpan < MinColumnSpan) ColumnSpan = MinColumnSpan;
         if (RowSpan < MinRowSpan) RowSpan = MinRowSpan;
+        if (Column > MaxPosition) Column = MaxPosition;
+        if (Row > MaxPosition) Row = MaxPosition;
+        if (ColumnSpan > MaxSpan) ColumnSpan = MaxSpan;
+        if (RowSpan > MaxSpan) RowSpan = MaxSpan;
         if (TopCount < 1) TopCount = 1;
         if (TopCount > 50) TopCount = 50;
         if (LogCount < 1) LogCount = 1;
         if (LogCount > 100) LogCount = 100;
         if (GraylogRangeSeconds < 60) GraylogRangeSeconds = 60;
         Sensors ??= new List<PinnedSensor>();
+        Sensors.RemoveAll(s => s is null);
         Spotlight ??= new List<Spotlights.SpotlightTarget>();
         Spotlight.RemoveAll(t => t is null);
     }
