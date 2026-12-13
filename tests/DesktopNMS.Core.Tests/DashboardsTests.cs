@@ -243,6 +243,44 @@ public sealed class DashboardsTests : IDisposable
         Assert.Equal(2, layout.Dashboards.Count);
     }
 
+    [Theory]
+    [InlineData("""{"defaultDashboardId":"two","dashboards":[{"id":"one","widgets":[{"id":"a"}]},{"id":"two","widgets":[{"id":"b"}]}],"dashboardWidgets":[{"id":"stale"}]}""")]
+    [InlineData("""{"dashboardWidgets":[{"id":"stale"}],"dashboards":[{"id":"one","widgets":[{"id":"a"}]},{"id":"two","widgets":[{"id":"b"}]}],"defaultDashboardId":"two"}""")]
+    public void Dashboards_win_over_the_stored_copy_whatever_order_the_file_is_in(string json)
+    {
+        var store = Load(json);
+
+        Assert.Equal("a", Assert.Single(store.Current.Dashboards[0].Widgets).Id);
+        Assert.Equal("b", Assert.Single(store.Current.DashboardWidgets).Id);
+    }
+
+    [Fact]
+    public void A_snapshot_is_not_restored_onto_another_dashboard()
+    {
+        var layout = new DashboardLayoutService(Load("""{"dashboards":[{"id":"one","widgets":[{"id":"a"}]},{"id":"two","widgets":[{"id":"b"}]}]}"""));
+        var snapshot = layout.Snapshot();
+
+        layout.Show("two");
+        layout.Restore(snapshot);
+
+        Assert.Equal("b", Assert.Single(layout.Widgets).Id);
+    }
+
+    [Fact]
+    public void An_imported_file_drops_null_sensors_and_clamps_runaway_geometry()
+    {
+        var read = DashboardFile.Read("""
+            {"format":"dashynms-dashboard","version":1,"widgets":[
+              {"sensors":[null],"column":5,"columnSpan":2147483647,"row":2147483647,"rowSpan":7}]}
+            """);
+
+        var widget = Assert.Single(read.Widgets);
+        Assert.Empty(widget.Sensors);
+        Assert.Equal(DashboardWidget.MaxSpan, widget.ColumnSpan);
+        Assert.Equal(DashboardWidget.MaxPosition, widget.Row);
+        Assert.NotNull(read.Clone());
+    }
+
     private SettingsStore Load(string json)
     {
         File.WriteAllText(SettingsFile, json);

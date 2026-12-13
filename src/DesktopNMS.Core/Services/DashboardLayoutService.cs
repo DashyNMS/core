@@ -80,10 +80,14 @@ public interface IDashboardLayoutService
     /// </summary>
     DashboardWidget? DuplicateWidget(string id);
 
-    /// <summary>Every widget as it is now, copied - for Undo and Cancel (#276).</summary>
+    /// <summary>The shown dashboard's widgets as they are now, copied - for Undo and Cancel (#276). It remembers which dashboard it came from.</summary>
     IReadOnlyList<DashboardWidget> Snapshot();
 
-    /// <summary>Puts the dashboard back to a <see cref="Snapshot"/>, in one save.</summary>
+    /// <summary>
+    /// Puts the dashboard back to a <see cref="Snapshot"/>, in one save. A
+    /// snapshot of another dashboard than the one shown is refused, so an
+    /// Undo kept across a switch can't overwrite the wrong layout.
+    /// </summary>
     void Restore(IReadOnlyList<DashboardWidget> widgets);
 
     void Rename(string id, string title);
@@ -369,10 +373,15 @@ public sealed class DashboardLayoutService : IDashboardLayoutService
         return copy;
     }
 
-    public IReadOnlyList<DashboardWidget> Snapshot() => CurrentWidgets.Select(w => w.Clone()).ToList();
+    public IReadOnlyList<DashboardWidget> Snapshot() => new DashboardSnapshot(Current.Id, CurrentWidgets.Select(w => w.Clone()).ToList());
 
     public void Restore(IReadOnlyList<DashboardWidget> widgets)
     {
+        if (widgets is DashboardSnapshot snapshot && snapshot.DashboardId != Current.Id)
+        {
+            return;
+        }
+
         var list = CurrentWidgets;
         list.Clear();
         list.AddRange(widgets.Select(w => w.Clone()));
@@ -611,4 +620,15 @@ public sealed class DashboardLayoutService : IDashboardLayoutService
     }
 
     private DashboardWidget? Find(string id) => CurrentWidgets.FirstOrDefault(w => w.Id == id);
+}
+
+/// <summary>
+/// What <see cref="DashboardLayoutService.Snapshot"/> returns: the widgets,
+/// and which dashboard they belong to. Still just a list to callers, so the
+/// interface keeps its shape.
+/// </summary>
+internal sealed class DashboardSnapshot(string dashboardId, IList<DashboardWidget> widgets)
+    : System.Collections.ObjectModel.ReadOnlyCollection<DashboardWidget>(widgets)
+{
+    public string DashboardId { get; } = dashboardId;
 }

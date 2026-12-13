@@ -250,6 +250,7 @@ public sealed class AppSettings
     /// <see cref="Normalise"/> has seen a settings file from before several
     /// dashboards, it holds that file's single layout.
     /// </summary>
+    [JsonIgnore]
     public List<DashboardWidget> DashboardWidgets
     {
         get => DefaultDashboard?.Widgets ?? _legacyDashboardWidgets;
@@ -264,6 +265,21 @@ public sealed class AppSettings
                 _legacyDashboardWidgets = value ?? new List<DashboardWidget>();
             }
         }
+    }
+
+    /// <summary>
+    /// <see cref="DashboardWidgets"/> as stored. Reading always lands in the
+    /// legacy list, whatever order the file's properties come in, and
+    /// <see cref="Normalise"/> decides: <see cref="Dashboards"/> win when the
+    /// file has them, so a hand edit that puts them first can't let this copy
+    /// overwrite a dashboard before <see cref="DefaultDashboardId"/> is read.
+    /// </summary>
+    [JsonInclude]
+    [JsonPropertyName("dashboardWidgets")]
+    internal List<DashboardWidget> StoredDashboardWidgets
+    {
+        get => DashboardWidgets;
+        set => _legacyDashboardWidgets = value ?? new List<DashboardWidget>();
     }
 
     /// <summary>Every dashboard, in the order the switcher lists them (desktop#93). Never empty once normalised.</summary>
@@ -705,6 +721,9 @@ public sealed class AppSettings
     {
         Dashboards ??= new List<DashboardDefinition>();
         Dashboards.RemoveAll(d => d is null);
+        // A file from before several dashboards brings its one layout; a newer
+        // file's dashboardWidgets is only a copy of its default, so the
+        // dashboards win.
         if (Dashboards.Count == 0)
         {
             Dashboards.Add(new DashboardDefinition { Widgets = _legacyDashboardWidgets ?? new List<DashboardWidget>() });
@@ -1144,6 +1163,15 @@ public sealed class DashboardWidget
     public const int MinColumnSpan = 6;
     public const int MinRowSpan = 4;
 
+    /// <summary>
+    /// Bounds well past any real screen, so a hand-edited or imported layout
+    /// can't make a widget's far edge overflow an int in
+    /// <see cref="DashboardGrid.Overlaps"/> and be placed on top of another.
+    /// </summary>
+    public const int MaxPosition = 10_000;
+
+    public const int MaxSpan = 1_000;
+
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
 
     /// <summary>e.g. "Sensors" - which kind of widget content to render.</summary>
@@ -1285,12 +1313,17 @@ public sealed class DashboardWidget
         if (Row < 0) Row = 0;
         if (ColumnSpan < MinColumnSpan) ColumnSpan = MinColumnSpan;
         if (RowSpan < MinRowSpan) RowSpan = MinRowSpan;
+        if (Column > MaxPosition) Column = MaxPosition;
+        if (Row > MaxPosition) Row = MaxPosition;
+        if (ColumnSpan > MaxSpan) ColumnSpan = MaxSpan;
+        if (RowSpan > MaxSpan) RowSpan = MaxSpan;
         if (TopCount < 1) TopCount = 1;
         if (TopCount > 50) TopCount = 50;
         if (LogCount < 1) LogCount = 1;
         if (LogCount > 100) LogCount = 100;
         if (GraylogRangeSeconds < 60) GraylogRangeSeconds = 60;
         Sensors ??= new List<PinnedSensor>();
+        Sensors.RemoveAll(s => s is null);
         Spotlight ??= new List<Spotlights.SpotlightTarget>();
         Spotlight.RemoveAll(t => t is null);
     }
