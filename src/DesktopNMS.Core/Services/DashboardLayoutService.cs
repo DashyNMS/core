@@ -7,16 +7,64 @@ using DesktopNMS.Core.Models;
 namespace DesktopNMS.Core.Services;
 
 /// <summary>
-/// Owns the Dashboard tab's widget layout: which widgets exist, their type,
-/// title, grid position/span, and - for a Sensors widget - which sensors it
-/// shows. A thin wrapper over <see cref="ISettingsStore"/>.
+/// Owns the Dashboard tab's layouts: the named dashboards (desktop#93) and,
+/// for the one being shown, which widgets exist, their type, title, grid
+/// position/span, and - for a Sensors widget - which sensors it shows. A thin
+/// wrapper over <see cref="ISettingsStore"/>. Every widget member works on
+/// <see cref="Current"/>.
 /// </summary>
 public interface IDashboardLayoutService
 {
+    /// <summary>The shown dashboard's widgets.</summary>
     IReadOnlyList<DashboardWidget> Widgets { get; }
 
-    /// <summary>Raised whenever a widget or its sensors change in any way.</summary>
+    /// <summary>Every dashboard, in switcher order.</summary>
+    IReadOnlyList<DashboardDefinition> Dashboards { get; }
+
+    /// <summary>
+    /// The dashboard being shown. Kept for this run only rather than saved:
+    /// the default is what opens at the next start, by design.
+    /// </summary>
+    DashboardDefinition Current { get; }
+
+    /// <summary>The dashboard that opens when the app starts.</summary>
+    DashboardDefinition Default { get; }
+
+    /// <summary>Raised whenever a widget or its sensors change in any way, including when another dashboard is shown.</summary>
     event EventHandler? Changed;
+
+    /// <summary>Raised when a dashboard is added, renamed, moved or removed, the default changes, or another one is shown.</summary>
+    event EventHandler? DashboardsChanged;
+
+    /// <summary>Shows another dashboard. A no-op for an id that doesn't exist.</summary>
+    void Show(string dashboardId);
+
+    /// <summary>An empty dashboard, named uniquely, added at the end. It isn't shown until <see cref="Show"/>.</summary>
+    DashboardDefinition CreateDashboard(string name);
+
+    /// <summary>Renames a dashboard, made unique among the others; a blank name becomes "Dashboard".</summary>
+    void RenameDashboard(string dashboardId, string name);
+
+    /// <summary>A copy of a dashboard and every widget on it, titled "(copy)", placed after it. Null when there's no such dashboard.</summary>
+    DashboardDefinition? DuplicateDashboard(string dashboardId);
+
+    /// <summary>
+    /// Removes a dashboard. The last one can't be removed. Removing the
+    /// default makes the first remaining one the default; removing the shown
+    /// one shows the default.
+    /// </summary>
+    bool DeleteDashboard(string dashboardId);
+
+    /// <summary>Moves a dashboard to <paramref name="index"/> in switcher order, clamped to the list.</summary>
+    void MoveDashboard(string dashboardId, int index);
+
+    void SetDefaultDashboard(string dashboardId);
+
+    /// <summary>
+    /// Adds a dashboard read with <see cref="DashboardFile.Read"/>, with fresh
+    /// ids and a unique name, at the end. It isn't shown until <see cref="Show"/>.
+    /// </summary>
+    DashboardDefinition ImportDashboard(DashboardDefinition dashboard);
 
     DashboardWidget AddWidget(string widgetType, string title);
 
@@ -77,6 +125,7 @@ public interface IDashboardLayoutService
 public sealed class DashboardLayoutService : IDashboardLayoutService
 {
     private readonly ISettingsStore _settings;
+    private string? _currentId;
 
     public DashboardLayoutService(ISettingsStore settings)
     {
@@ -85,18 +134,193 @@ public sealed class DashboardLayoutService : IDashboardLayoutService
 
     public event EventHandler? Changed;
 
-    public IReadOnlyList<DashboardWidget> Widgets => _settings.Current.DashboardWidgets;
+    public event EventHandler? DashboardsChanged;
+
+    public IReadOnlyList<DashboardWidget> Widgets => CurrentWidgets;
+
+    public IReadOnlyList<DashboardDefinition> Dashboards => AllDashboards;
+
+    public DashboardDefinition Default => DefaultDashboard();
+
+    /// <summary>Falls back to the default when the shown one has gone - deleted, or replaced by a settings restore.</summary>
+    public DashboardDefinition Current =>
+        AllDashboards.FirstOrDefault(d => d.Id == _currentId) ?? DefaultDashboard();
+
+    private List<DashboardWidget> CurrentWidgets => Current.Widgets;
+
+    /// <summary>Never empty: settings that haven't been normalised yet get their single layout as the first dashboard.</summary>
+    private List<DashboardDefinition> AllDashboards
+    {
+        get
+        {
+            var settings = _settings.Current;
+            if (settings.Dashboards is not { Count: > 0 })
+            {
+                var legacy = settings.DashboardWidgets;
+                settings.Dashboards = new List<DashboardDefinition> { new() { Widgets = legacy } };
+                settings.DefaultDashboardId = settings.Dashboards[0].Id;
+            }
+
+            return settings.Dashboards;
+        }
+    }
+
+    private DashboardDefinition DefaultDashboard()
+    {
+        var all = AllDashboards;
+        return all.FirstOrDefault(d => d.Id == _settings.Current.DefaultDashboardId) ?? all[0];
+    }
+
+    public void Show(string dashboardId)
+    {
+        if (Current.Id == dashboardId || AllDashboards.All(d => d.Id != dashboardId))
+        {
+            return;
+        }
+
+        _currentId = dashboardId;
+        DashboardsChanged?.Invoke(this, EventArgs.Empty);
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    public DashboardDefinition CreateDashboard(string name)
+    {
+        var all = AllDashboards;
+        var dashboard = new DashboardDefinition { Name = DashboardDefinition.UniqueName(name, all) };
+        all.Add(dashboard);
+        SaveDashboards();
+        return dashboard;
+    }
+
+    public void RenameDashboard(string dashboardId, string name)
+    {
+        var all = AllDashboards;
+        if (all.FirstOrDefault(d => d.Id == dashboardId) is not { } dashboard)
+        {
+            return;
+        }
+
+        var unique = DashboardDefinition.UniqueName(name, all, exceptId: dashboardId);
+        if (dashboard.Name == unique)
+        {
+            return;
+        }
+
+        dashboard.Name = unique;
+        SaveDashboards();
+    }
+
+    public DashboardDefinition? DuplicateDashboard(string dashboardId)
+    {
+        var all = AllDashboards;
+        var index = all.FindIndex(d => d.Id == dashboardId);
+        if (index < 0)
+        {
+            return null;
+        }
+
+        var copy = all[index].CopyWithNewIds(DashboardDefinition.UniqueName(all[index].Name + " (copy)", all));
+        all.Insert(index + 1, copy);
+        SaveDashboards();
+        return copy;
+    }
+
+    public bool DeleteDashboard(string dashboardId)
+    {
+        var all = AllDashboards;
+        if (all.Count <= 1)
+        {
+            return false;
+        }
+
+        var wasShown = Current.Id == dashboardId;
+        if (all.RemoveAll(d => d.Id == dashboardId) == 0)
+        {
+            return false;
+        }
+
+        if (_settings.Current.DefaultDashboardId == dashboardId)
+        {
+            _settings.Current.DefaultDashboardId = all[0].Id;
+        }
+
+        if (wasShown)
+        {
+            _currentId = null;
+        }
+
+        SaveDashboards();
+        if (wasShown)
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+
+        return true;
+    }
+
+    public void MoveDashboard(string dashboardId, int index)
+    {
+        var all = AllDashboards;
+        var from = all.FindIndex(d => d.Id == dashboardId);
+        if (from < 0)
+        {
+            return;
+        }
+
+        var to = Math.Clamp(index, 0, all.Count - 1);
+        if (from == to)
+        {
+            return;
+        }
+
+        var dashboard = all[from];
+        all.RemoveAt(from);
+        all.Insert(to, dashboard);
+        SaveDashboards();
+    }
+
+    public void SetDefaultDashboard(string dashboardId)
+    {
+        if (DefaultDashboard().Id == dashboardId || AllDashboards.All(d => d.Id != dashboardId))
+        {
+            return;
+        }
+
+        // Pin the shown dashboard first: Current falls back to the default,
+        // so without this the shown dashboard would change along with it.
+        _currentId = Current.Id;
+        _settings.Current.DefaultDashboardId = dashboardId;
+        SaveDashboards();
+    }
+
+    public DashboardDefinition ImportDashboard(DashboardDefinition dashboard)
+    {
+        ArgumentNullException.ThrowIfNull(dashboard);
+
+        var all = AllDashboards;
+        var imported = dashboard.CopyWithNewIds(DashboardDefinition.UniqueName(dashboard.Name, all));
+        imported.Normalise();
+        all.Add(imported);
+        SaveDashboards();
+        return imported;
+    }
+
+    private void SaveDashboards()
+    {
+        _settings.Save();
+        DashboardsChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     public void AddWidgets(IEnumerable<DashboardWidget> widgets)
     {
-        _settings.Current.DashboardWidgets.AddRange(widgets);
+        CurrentWidgets.AddRange(widgets);
         _settings.Save();
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
     public DashboardWidget AddWidget(string widgetType, string title)
     {
-        var list = _settings.Current.DashboardWidgets;
+        var list = CurrentWidgets;
         // Beside the others where there's room (#90) - see DashboardGrid.FindFreeSpot.
         var (column, row) = DashboardGrid.FindFreeSpot(list.Select(GridItem.From), DashboardWidget.DefaultColumnSpan, DashboardWidget.DefaultRowSpan);
 
@@ -116,7 +340,7 @@ public sealed class DashboardLayoutService : IDashboardLayoutService
 
     public void RemoveWidget(string id)
     {
-        var list = _settings.Current.DashboardWidgets;
+        var list = CurrentWidgets;
         if (list.RemoveAll(w => w.Id == id) == 0)
         {
             return;
@@ -128,7 +352,7 @@ public sealed class DashboardLayoutService : IDashboardLayoutService
 
     public DashboardWidget? DuplicateWidget(string id)
     {
-        var list = _settings.Current.DashboardWidgets;
+        var list = CurrentWidgets;
         if (Find(id) is not { } original)
         {
             return null;
@@ -145,11 +369,11 @@ public sealed class DashboardLayoutService : IDashboardLayoutService
         return copy;
     }
 
-    public IReadOnlyList<DashboardWidget> Snapshot() => _settings.Current.DashboardWidgets.Select(w => w.Clone()).ToList();
+    public IReadOnlyList<DashboardWidget> Snapshot() => CurrentWidgets.Select(w => w.Clone()).ToList();
 
     public void Restore(IReadOnlyList<DashboardWidget> widgets)
     {
-        var list = _settings.Current.DashboardWidgets;
+        var list = CurrentWidgets;
         list.Clear();
         list.AddRange(widgets.Select(w => w.Clone()));
         _settings.Save();
@@ -171,7 +395,7 @@ public sealed class DashboardLayoutService : IDashboardLayoutService
 
     public void CommitLayout(IEnumerable<(string Id, int Column, int Row, int ColumnSpan, int RowSpan)> widgets)
     {
-        var byId = _settings.Current.DashboardWidgets.ToDictionary(w => w.Id);
+        var byId = CurrentWidgets.ToDictionary(w => w.Id);
         var changed = false;
 
         foreach (var (id, column, row, columnSpan, rowSpan) in widgets)
@@ -331,7 +555,7 @@ public sealed class DashboardLayoutService : IDashboardLayoutService
 
     public DashboardWidget AddPortGraph(int deviceId, string ifName, string graphType, string title)
     {
-        var list = _settings.Current.DashboardWidgets;
+        var list = CurrentWidgets;
         var (column, row) = DashboardGrid.FindFreeSpot(list.Select(GridItem.From), DashboardWidget.DefaultColumnSpan, DashboardWidget.DefaultRowSpan);
 
         var widget = new DashboardWidget
@@ -386,5 +610,5 @@ public sealed class DashboardLayoutService : IDashboardLayoutService
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    private DashboardWidget? Find(string id) => _settings.Current.DashboardWidgets.FirstOrDefault(w => w.Id == id);
+    private DashboardWidget? Find(string id) => CurrentWidgets.FirstOrDefault(w => w.Id == id);
 }

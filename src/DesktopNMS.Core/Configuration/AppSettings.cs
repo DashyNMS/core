@@ -239,8 +239,43 @@ public sealed class AppSettings
     /// </summary>
     public bool OverrideSensorLimitsWithAppThresholds { get; set; }
 
-    /// <summary>Widgets laid out on the Dashboard tab (grid position/span, title, type, and - for a Sensors widget - which sensors it shows).</summary>
-    public List<DashboardWidget> DashboardWidgets { get; set; } = new();
+    private List<DashboardWidget> _legacyDashboardWidgets = new();
+
+    /// <summary>
+    /// The default dashboard's widgets (grid position/span, title, type, and -
+    /// for a Sensors widget - which sensors it shows). Still stored on its own
+    /// now that there are several <see cref="Dashboards"/> (desktop#93), so
+    /// DashyNMS Mobile and older desktop builds keep reading one layout: it is
+    /// the same list as the default dashboard's, never a copy. Before
+    /// <see cref="Normalise"/> has seen a settings file from before several
+    /// dashboards, it holds that file's single layout.
+    /// </summary>
+    public List<DashboardWidget> DashboardWidgets
+    {
+        get => DefaultDashboard?.Widgets ?? _legacyDashboardWidgets;
+        set
+        {
+            if (DefaultDashboard is { } dashboard)
+            {
+                dashboard.Widgets = value ?? new List<DashboardWidget>();
+            }
+            else
+            {
+                _legacyDashboardWidgets = value ?? new List<DashboardWidget>();
+            }
+        }
+    }
+
+    /// <summary>Every dashboard, in the order the switcher lists them (desktop#93). Never empty once normalised.</summary>
+    public List<DashboardDefinition> Dashboards { get; set; } = new();
+
+    /// <summary>Which of <see cref="Dashboards"/> opens when the app starts; the first one when it names none that exists.</summary>
+    public string? DefaultDashboardId { get; set; }
+
+    /// <summary>The dashboard <see cref="DefaultDashboardId"/> names, or the first one; null only before a pre-#93 file is normalised.</summary>
+    [JsonIgnore]
+    public DashboardDefinition? DefaultDashboard =>
+        Dashboards?.FirstOrDefault(d => d.Id == DefaultDashboardId) ?? Dashboards?.FirstOrDefault();
 
     /// <summary>The empty Dashboard's welcome card (#233) was turned off with "Don't show again".</summary>
     public bool WelcomeDismissed { get; set; }
@@ -533,7 +568,11 @@ public sealed class AppSettings
         TemperatureThresholds = TemperatureThresholds.Clone(),
         FanSpeedThresholds = FanSpeedThresholds.Clone(),
         OverrideSensorLimitsWithAppThresholds = OverrideSensorLimitsWithAppThresholds,
+        // Before Dashboards, so a not-yet-normalised layout lands in the
+        // legacy list and a normalised one is replaced by the cloned default.
         DashboardWidgets = DashboardWidgets.Select(w => w.Clone()).ToList(),
+        Dashboards = Dashboards.Select(d => d.Clone()).ToList(),
+        DefaultDashboardId = DefaultDashboardId,
         WelcomeDismissed = WelcomeDismissed,
         RecentlyViewedDevices = RecentlyViewedDevices.Select(d => d.Clone()).ToList(),
         ShowRecentlyViewedDevices = ShowRecentlyViewedDevices,
@@ -624,7 +663,7 @@ public sealed class AppSettings
         {
             MapTileUrl = null;
         }
-        DashboardWidgets ??= new List<DashboardWidget>();
+        NormaliseDashboards();
 
         if (RecentlyViewedDeviceCount < 1) RecentlyViewedDeviceCount = 1;
         if (RecentlyViewedDeviceCount > MaxRecentlyViewedDeviceCount) RecentlyViewedDeviceCount = MaxRecentlyViewedDeviceCount;
@@ -655,10 +694,36 @@ public sealed class AppSettings
         TemperatureThresholds.Normalise(BandThresholdSettings.TemperatureDefaults());
         FanSpeedThresholds.Normalise(BandThresholdSettings.FanSpeedDefaults());
 
-        foreach (var widget in DashboardWidgets)
+    }
+
+    /// <summary>
+    /// Turns a pre-#93 file's single layout into the first dashboard, drops
+    /// duplicate ids a hand edit could leave, and points the default at a
+    /// dashboard that exists.
+    /// </summary>
+    private void NormaliseDashboards()
+    {
+        Dashboards ??= new List<DashboardDefinition>();
+        Dashboards.RemoveAll(d => d is null);
+        if (Dashboards.Count == 0)
         {
-            widget.Normalise();
+            Dashboards.Add(new DashboardDefinition { Widgets = _legacyDashboardWidgets ?? new List<DashboardWidget>() });
         }
+
+        _legacyDashboardWidgets = new List<DashboardWidget>();
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var dashboard in Dashboards)
+        {
+            dashboard.Normalise();
+            if (!seen.Add(dashboard.Id))
+            {
+                dashboard.Id = Guid.NewGuid().ToString("N");
+                seen.Add(dashboard.Id);
+            }
+        }
+
+        DefaultDashboardId = DefaultDashboard!.Id;
     }
 }
 

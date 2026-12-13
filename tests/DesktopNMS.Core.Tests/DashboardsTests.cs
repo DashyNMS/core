@@ -1,0 +1,259 @@
+using System.Text.Json.Nodes;
+using DesktopNMS.Core.Configuration;
+using DesktopNMS.Core.Services;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace DesktopNMS.Core.Tests;
+
+/// <summary>
+/// Several named dashboards (desktop#93): the migration from the single
+/// layout, the default's widgets staying readable where Mobile and older
+/// builds look, the layout service's dashboard operations, and the dashboard
+/// file. Always against a temporary settings file.
+/// </summary>
+public sealed class DashboardsTests : IDisposable
+{
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "dashynms-tests-" + Guid.NewGuid().ToString("N"));
+
+    public DashboardsTests() => Directory.CreateDirectory(_folder);
+
+    private string SettingsFile => Path.Combine(_folder, "settings.json");
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_folder, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    [Fact]
+    public void A_single_layout_from_before_several_dashboards_becomes_the_default_dashboard()
+    {
+        var store = Load("""{"dashboardWidgets":[{"id":"a","widgetType":"Alerts","title":"Alerts"}]}""");
+
+        var dashboard = Assert.Single(store.Current.Dashboards);
+        Assert.Equal("Dashboard", dashboard.Name);
+        Assert.Equal(dashboard.Id, store.Current.DefaultDashboardId);
+        Assert.Equal("a", Assert.Single(dashboard.Widgets).Id);
+        Assert.Same(dashboard.Widgets, store.Current.DashboardWidgets);
+    }
+
+    [Fact]
+    public void Saving_keeps_the_default_dashboards_widgets_where_older_readers_look()
+    {
+        var store = Load("""
+            {"defaultDashboardId":"two","dashboards":[
+              {"id":"one","name":"Overview","widgets":[{"id":"a","widgetType":"Alerts"}]},
+              {"id":"two","name":"Wireless","widgets":[{"id":"b","widgetType":"Wireless"}]}]}
+            """);
+
+        var saved = Save(store);
+
+        Assert.Equal("b", (string?)saved["dashboardWidgets"]![0]!["id"]);
+        Assert.Equal(2, saved["dashboards"]!.AsArray().Count);
+        Assert.Equal("two", (string?)saved["defaultDashboardId"]);
+    }
+
+    [Fact]
+    public void A_default_that_names_no_dashboard_falls_back_to_the_first()
+    {
+        var store = Load("""{"defaultDashboardId":"gone","dashboards":[{"id":"one"},{"id":"two"}]}""");
+
+        Assert.Equal("one", store.Current.DefaultDashboardId);
+    }
+
+    [Fact]
+    public void A_clone_keeps_every_dashboard_and_the_default_widgets_together()
+    {
+        var settings = new AppSettings();
+        settings.Normalise();
+        settings.DashboardWidgets.Add(new DashboardWidget { Id = "a" });
+        settings.Dashboards.Add(new DashboardDefinition { Id = "two", Name = "Second" });
+
+        var clone = settings.Clone();
+
+        Assert.Equal(2, clone.Dashboards.Count);
+        Assert.Same(clone.Dashboards[0].Widgets, clone.DashboardWidgets);
+        Assert.NotSame(settings.DashboardWidgets, clone.DashboardWidgets);
+        Assert.Equal("a", Assert.Single(clone.DashboardWidgets).Id);
+    }
+
+    [Fact]
+    public void Widgets_are_added_to_the_shown_dashboard_only()
+    {
+        var store = Load("{}");
+        var layout = new DashboardLayoutService(store);
+        var second = layout.CreateDashboard("Wireless");
+
+        layout.Show(second.Id);
+        layout.AddWidget(DashboardWidgetTypes.Wireless, "Wireless");
+
+        Assert.Single(layout.Widgets);
+        Assert.Empty(store.Current.DashboardWidgets);
+        Assert.Equal(second.Id, layout.Current.Id);
+    }
+
+    [Fact]
+    public void Showing_another_dashboard_raises_both_events()
+    {
+        var store = Load("{}");
+        var layout = new DashboardLayoutService(store);
+        var second = layout.CreateDashboard("Second");
+        var widgetsChanged = 0;
+        var dashboardsChanged = 0;
+        layout.Changed += (_, _) => widgetsChanged++;
+        layout.DashboardsChanged += (_, _) => dashboardsChanged++;
+
+        layout.Show(second.Id);
+        layout.Show(second.Id);
+
+        Assert.Equal(1, widgetsChanged);
+        Assert.Equal(1, dashboardsChanged);
+    }
+
+    [Fact]
+    public void New_and_renamed_dashboards_get_unique_names()
+    {
+        var store = Load("{}");
+        var layout = new DashboardLayoutService(store);
+
+        var second = layout.CreateDashboard("dashboard");
+        var third = layout.CreateDashboard("  ");
+        layout.RenameDashboard(third.Id, "Dashboard 2");
+
+        Assert.Equal("dashboard 2", second.Name);
+        Assert.Equal("Dashboard 3", third.Name);
+    }
+
+    [Fact]
+    public void Duplicating_copies_every_widget_with_new_ids_after_the_original()
+    {
+        var store = Load("""{"dashboards":[{"id":"one","name":"Core","widgets":[{"id":"a","widgetType":"Alerts","title":"Alerts"}]},{"id":"two"}]}""");
+        var layout = new DashboardLayoutService(store);
+
+        var copy = layout.DuplicateDashboard("one")!;
+
+        Assert.Equal("Core (copy)", copy.Name);
+        Assert.Equal(new[] { "one", copy.Id, "two" }, layout.Dashboards.Select(d => d.Id));
+        var widget = Assert.Single(copy.Widgets);
+        Assert.NotEqual("a", widget.Id);
+        Assert.Equal("Alerts", widget.Title);
+    }
+
+    [Fact]
+    public void The_last_dashboard_cannot_be_deleted()
+    {
+        var layout = new DashboardLayoutService(Load("{}"));
+
+        Assert.False(layout.DeleteDashboard(layout.Current.Id));
+        Assert.Single(layout.Dashboards);
+    }
+
+    [Fact]
+    public void Deleting_the_shown_default_shows_and_defaults_to_the_first_left()
+    {
+        var store = Load("""{"defaultDashboardId":"two","dashboards":[{"id":"one"},{"id":"two"},{"id":"three"}]}""");
+        var layout = new DashboardLayoutService(store);
+        var changed = 0;
+        layout.Changed += (_, _) => changed++;
+
+        Assert.True(layout.DeleteDashboard("two"));
+
+        Assert.Equal("one", store.Current.DefaultDashboardId);
+        Assert.Equal("one", layout.Current.Id);
+        Assert.Equal(1, changed);
+    }
+
+    [Fact]
+    public void Setting_another_default_keeps_the_shown_dashboard()
+    {
+        var store = Load("""{"dashboards":[{"id":"one"},{"id":"two"}]}""");
+        var layout = new DashboardLayoutService(store);
+
+        layout.SetDefaultDashboard("two");
+
+        Assert.Equal("two", layout.Default.Id);
+        Assert.Equal("one", layout.Current.Id);
+    }
+
+    [Fact]
+    public void Moving_reorders_the_switcher_and_clamps_the_position()
+    {
+        var store = Load("""{"dashboards":[{"id":"one"},{"id":"two"},{"id":"three"}]}""");
+        var layout = new DashboardLayoutService(store);
+
+        layout.MoveDashboard("one", 99);
+        layout.MoveDashboard("three", 0);
+
+        Assert.Equal(new[] { "three", "two", "one" }, layout.Dashboards.Select(d => d.Id));
+    }
+
+    [Fact]
+    public void A_dashboard_file_round_trips_its_name_and_widgets_but_no_other_settings()
+    {
+        var dashboard = new DashboardDefinition
+        {
+            Name = "Optics",
+            Widgets = { new DashboardWidget { WidgetType = DashboardWidgetTypes.TopErrors, Title = "Errors", TopCount = 7 } },
+        };
+
+        var json = DashboardFile.Write(dashboard);
+        var read = DashboardFile.Read(json);
+
+        Assert.Equal("Optics", read.Name);
+        Assert.Equal(7, Assert.Single(read.Widgets).TopCount);
+        Assert.DoesNotContain("libreNms", json, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("dashynms-dashboard", (string?)JsonNode.Parse(json)!["format"]);
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("""{"dashboardWidgets":[]}""")]
+    [InlineData("""{"format":"something-else","version":1}""")]
+    public void A_file_that_is_not_a_dashboard_is_refused(string json)
+    {
+        var error = Assert.Throws<FormatException>(() => DashboardFile.Read(json));
+        Assert.Equal("This file isn't a DashyNMS dashboard.", error.Message);
+    }
+
+    [Fact]
+    public void A_dashboard_from_a_newer_version_is_refused_with_a_reason()
+    {
+        var error = Assert.Throws<FormatException>(() => DashboardFile.Read("""{"format":"dashynms-dashboard","version":99}"""));
+        Assert.Contains("newer version", error.Message);
+    }
+
+    [Fact]
+    public void Importing_gives_fresh_ids_and_a_unique_name()
+    {
+        var store = Load("""{"dashboards":[{"id":"one","name":"Optics","widgets":[{"id":"a"}]}]}""");
+        var layout = new DashboardLayoutService(store);
+        var file = DashboardFile.Read(DashboardFile.Write(layout.Current));
+
+        var imported = layout.ImportDashboard(file);
+
+        Assert.Equal("Optics 2", imported.Name);
+        Assert.NotEqual("one", imported.Id);
+        Assert.NotEqual("a", Assert.Single(imported.Widgets).Id);
+        Assert.Equal(2, layout.Dashboards.Count);
+    }
+
+    private SettingsStore Load(string json)
+    {
+        File.WriteAllText(SettingsFile, json);
+        var store = new SettingsStore(NullLogger<SettingsStore>.Instance, SettingsFile);
+        _ = store.Current;
+        return store;
+    }
+
+    private JsonNode Save(SettingsStore store)
+    {
+        store.Save();
+        return JsonNode.Parse(File.ReadAllText(SettingsFile))!;
+    }
+}
