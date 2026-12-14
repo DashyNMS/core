@@ -9,6 +9,8 @@ namespace DesktopNMS.Core.Services.Advisories;
 internal sealed partial class AdvisoryFeeds(HttpClient http, TimeProvider time, TimeSpan nvdInterval)
 {
     private const string NvdEndpoint = "https://services.nvd.nist.gov/rest/json/cves/2.0";
+    private const string CpeEndpoint = "https://services.nvd.nist.gov/rest/json/cpes/2.0";
+    private const string CpeMatchEndpoint = "https://services.nvd.nist.gov/rest/json/cpematch/2.0";
     private const string KevEndpoint = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json";
     private readonly SemaphoreSlim _nvdGate = new(1, 1);
     private DateTimeOffset _nextNvdRequest;
@@ -27,45 +29,107 @@ internal sealed partial class AdvisoryFeeds(HttpClient http, TimeProvider time, 
     };
 
     internal async Task<NvdLookup> LookupAsync(
-        AdvisoryQuery query, NvdLookup resume, Action<NvdLookup> checkpoint, CancellationToken token)
+        NvdApplicability applicability, NvdLookup resume, Action<NvdLookup> checkpoint, CancellationToken token)
     {
         var records = resume.Advisories.ToBuilder();
         var seen = records.Select(advisory => advisory.Id).ToHashSet(StringComparer.Ordinal);
         var total = resume.TotalResults;
         while (total is null || records.Count < total)
         {
-            var page = await GetNvdPageAsync(query, records.Count, token).ConfigureAwait(false);
+            var page = await GetNvdPageAsync(applicability.CpeName, records.Count, token).ConfigureAwait(false);
             if (page is null)
             {
-                return new NvdLookup(total, records.ToImmutable());
+                return new NvdLookup(total, records.ToImmutable(), applicability);
             }
 
             if ((total is not null && total != page.TotalResults) ||
                 page.Advisories.Any(advisory => !seen.Add(advisory.Id)))
             {
-                checkpoint(NvdLookup.Empty);
-                return NvdLookup.Empty;
+                var restart = NvdLookup.Empty with { Applicability = applicability };
+                checkpoint(restart);
+                return restart;
             }
 
             total = page.TotalResults;
             records.AddRange(page.Advisories);
-            checkpoint(new NvdLookup(total, records.ToImmutable()));
+            checkpoint(new NvdLookup(total, records.ToImmutable(), applicability));
         }
 
-        return new NvdLookup(total, records.ToImmutable());
+        return new NvdLookup(total, records.ToImmutable(), applicability);
     }
 
-    private async Task<NvdPage?> GetNvdPageAsync(AdvisoryQuery query, int start, CancellationToken token)
+    internal async Task<ImmutableArray<CpeIdentity>?> GetCatalogueAsync(CpeProduct product, CancellationToken token)
     {
-        if (query.Product.Part is not ("a" or "h" or "o") ||
-            !CpeName().IsMatch(query.Product.Vendor) || !CpeName().IsMatch(query.Product.Product) ||
-            !CpeVersion().IsMatch(query.Version))
+        if (product.Part is not ("a" or "h" or "o") ||
+            !CpeName().IsMatch(product.Vendor) || !CpeName().IsMatch(product.Product))
         {
             return null;
         }
 
+        var uri = $"{CpeEndpoint}?cpeMatchString={Uri.EscapeDataString(product.CatalogueQuery)}&resultsPerPage=2000";
+        var entries = await GetPagesAsync<CpeResponse, CpeEntry>(uri, token).ConfigureAwait(false);
+        return entries is { } catalogue
+            ? [.. catalogue.Where(entry => entry?.Cpe is { Deprecated: false })
+                .Select(entry => CpeIdentity.Read(entry.Cpe.CpeName)).OfType<CpeIdentity>()
+                .Where(cpe => cpe.Product == product && cpe.Version is not ("*" or "-") &&
+                    cpe.Fields.Skip(5).All(field => field == "*"))]
+            : null;
+    }
+
+    internal async Task<NvdApplicability?> GetApplicabilityAsync(CpeIdentity identity, CancellationToken token)
+    {
+        var uri = $"{CpeMatchEndpoint}?matchStringSearch={Uri.EscapeDataString(identity.Name)}&resultsPerPage=200";
+        var entries = await GetPagesAsync<CpeMatchResponse, CpeMatchEntry>(uri, token).ConfigureAwait(false);
+        if (entries is not { } criteria)
+        {
+            return null;
+        }
+
+        var included = ImmutableHashSet.CreateBuilder<Guid>();
+        var excluded = ImmutableHashSet.CreateBuilder<Guid>();
+        foreach (var criterion in criteria)
+        {
+            if (criterion?.MatchString is not { Status: "Active" } entry || entry.Matches.IsDefaultOrEmpty)
+            {
+                continue;
+            }
+
+            var membership = entry.Matches.Any(match => string.Equals(match?.CpeName, identity.Name,
+                StringComparison.OrdinalIgnoreCase)) ? included : excluded;
+            membership.Add(entry.MatchCriteriaId);
+        }
+
+        return new NvdApplicability(identity.Name, included.ToImmutable(), excluded.Except(included).ToImmutableHashSet());
+    }
+
+    private async Task<ImmutableArray<TItem>?> GetPagesAsync<TResponse, TItem>(string uri, CancellationToken token)
+        where TResponse : class, IPagedResponse<TItem>
+    {
+        var entries = ImmutableArray.CreateBuilder<TItem>();
+        int? total = null;
+        while (total is null || entries.Count < total)
+        {
+            var page = await GetAsync<TResponse>(FormattableString.Invariant($"{uri}&startIndex={entries.Count}"),
+                isNvd: true, token).ConfigureAwait(false);
+            if (page is null || page.StartIndex != entries.Count || page.TotalResults < entries.Count ||
+                (total is not null && total != page.TotalResults) || page.Entries.IsDefault ||
+                page.Entries.Length > page.TotalResults - entries.Count ||
+                (page.Entries.IsEmpty && entries.Count < page.TotalResults))
+            {
+                return null;
+            }
+
+            total = page.TotalResults;
+            entries.AddRange(page.Entries);
+        }
+
+        return entries.ToImmutable();
+    }
+
+    private async Task<NvdPage?> GetNvdPageAsync(string cpe, int start, CancellationToken token)
+    {
         var uri = FormattableString.Invariant(
-            $"{NvdEndpoint}?virtualMatchString={Uri.EscapeDataString(query.VirtualMatchString)}&startIndex={start}&resultsPerPage=2000");
+            $"{NvdEndpoint}?cpeName={Uri.EscapeDataString(cpe)}&startIndex={start}&resultsPerPage=2000");
         var page = await GetAsync<NvdResponse>(uri, isNvd: true, token).ConfigureAwait(false);
         if (page is null || page.StartIndex != start || page.TotalResults < 0 ||
             page.Vulnerabilities.IsDefault || page.Vulnerabilities.Length > Math.Max(0, page.TotalResults - start) ||
@@ -195,8 +259,32 @@ internal sealed partial class AdvisoryFeeds(HttpClient http, TimeProvider time, 
     [GeneratedRegex(@"\A[a-z0-9][a-z0-9._-]{0,63}\z", RegexOptions.CultureInvariant)]
     private static partial Regex CpeName();
 
-    [GeneratedRegex(@"\A[0-9][a-z0-9.()_-]{0,39}\z", RegexOptions.CultureInvariant)]
-    private static partial Regex CpeVersion();
+    private interface IPagedResponse<T>
+    {
+        int StartIndex { get; }
+        int TotalResults { get; }
+        ImmutableArray<T> Entries { get; }
+    }
+
+    private sealed record CpeResponse(int StartIndex, int TotalResults, ImmutableArray<CpeEntry> Products)
+        : IPagedResponse<CpeEntry>
+    {
+        public ImmutableArray<CpeEntry> Entries => Products;
+    }
+
+    private sealed record CpeEntry(CpeRecord Cpe);
+    private sealed record CpeRecord(string CpeName, bool Deprecated);
+
+    private sealed record CpeMatchResponse(int StartIndex, int TotalResults, ImmutableArray<CpeMatchEntry> MatchStrings)
+        : IPagedResponse<CpeMatchEntry>
+    {
+        public ImmutableArray<CpeMatchEntry> Entries => MatchStrings;
+    }
+
+    private sealed record CpeMatchEntry(CpeMatchRecord MatchString);
+    private sealed record CpeMatchRecord(
+        Guid MatchCriteriaId, string Status, ImmutableArray<CpeMatchName> Matches = default);
+    private sealed record CpeMatchName(string CpeName);
 
     private sealed record NvdResponse(int StartIndex, int TotalResults, ImmutableArray<NvdEntry> Vulnerabilities);
 

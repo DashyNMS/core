@@ -30,10 +30,12 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
     private AdvisoryCache _state;
     private AdvisorySnapshot _snapshot;
     private ImmutableArray<DeviceFirmware> _devices = [];
+    private ImmutableArray<AdvisoryQuery> _queries = [];
     private bool _hasInventory;
     private bool _inventoryComplete;
     private bool _disposed;
     private CancellationTokenSource? _refresh;
+    private AdvisoryQuery? _activeQuery;
 
     public AdvisoryRefreshService(string accountId, string connectionId)
         : this(AppPaths.DataDirectory, accountId, connectionId)
@@ -110,7 +112,12 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
                 return;
             }
 
-            CancelRefresh();
+            _queries = [.. visible.Select(FirmwareMapping.Map)
+                .Select(mapping => mapping.Firmware?.Query).OfType<AdvisoryQuery>().Distinct()];
+            if (_activeQuery is not null && !_queries.Contains(_activeQuery))
+            {
+                CancelRefresh();
+            }
             _devices = visible;
             _hasInventory = true;
             _inventoryComplete = isComplete;
@@ -136,7 +143,7 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
     private async Task<ImmutableArray<AdvisoryKey>> RefreshVisibleAsync(bool manual, CancellationToken cancellationToken)
     {
         CancellationTokenSource operation;
-        AdvisoryQuery[] queries;
+        ImmutableArray<AdvisoryQuery> queries;
         lock (_sync)
         {
             if (_disposed || !_state.Enabled || !_hasInventory)
@@ -144,20 +151,26 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
                 return [];
             }
 
-            queries = _devices.Select(FirmwareMapping.Map)
-                .Select(mapping => mapping.Firmware?.Query).OfType<AdvisoryQuery>()
-                .Distinct().ToArray();
+            queries = _queries;
             operation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             _refresh = operation;
         }
 
         try
         {
+            var catalogues = new Dictionary<CpeProduct, ImmutableArray<CpeIdentity>?>();
+            var completed = new Dictionary<string, NvdLookup>(StringComparer.OrdinalIgnoreCase);
             foreach (var query in queries)
             {
-                await RefreshLookupAsync(query, manual, operation).ConfigureAwait(false);
+                await RefreshLookupAsync(query, manual, operation, catalogues, completed).ConfigureAwait(false);
             }
-            if (queries.Length > 0)
+            bool needsKev;
+            lock (_sync)
+            {
+                _activeQuery = null;
+                needsKev = !_queries.IsEmpty;
+            }
+            if (needsKev)
             {
                 await RefreshKevAsync(manual, operation).ConfigureAwait(false);
             }
@@ -179,6 +192,7 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
                 if (ReferenceEquals(_refresh, operation))
                 {
                     _refresh = null;
+                    _activeQuery = null;
                     PublishSnapshot();
                 }
 
@@ -187,7 +201,8 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
         }
     }
 
-    private async Task RefreshLookupAsync(AdvisoryQuery query, bool manual, CancellationTokenSource operation)
+    private async Task RefreshLookupAsync(AdvisoryQuery query, bool manual, CancellationTokenSource operation,
+        Dictionary<CpeProduct, ImmutableArray<CpeIdentity>?> catalogues, Dictionary<string, NvdLookup> completed)
     {
         AdvisoryLookupCache lookup;
         lock (_sync)
@@ -195,7 +210,7 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
             operation.Token.ThrowIfCancellationRequested();
             var now = _time.GetUtcNow();
             var cached = _state.Lookups.FirstOrDefault(entry => entry.Query == query);
-            if (!manual && !IsDue(cached?.LastAttempt, now))
+            if (!_queries.Contains(query) || (!manual && !IsDue(cached?.LastAttempt, now)))
             {
                 return;
             }
@@ -203,18 +218,12 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
             var canResume = cached?.PendingSince is { } since && now >= since && now - since < ResumeWindow;
             lookup = new AdvisoryLookupCache(query, now, cached?.LastComplete,
                 canResume ? cached!.Pending : NvdLookup.Empty, canResume ? cached!.PendingSince : now, false);
+            _activeQuery = query;
             SaveLookup(lookup);
         }
 
-        var result = await _feeds.LookupAsync(query, lookup.Pending, progress =>
-        {
-            lock (_sync)
-            {
-                operation.Token.ThrowIfCancellationRequested();
-                SaveLookup(lookup with { Pending = progress });
-            }
-        }, operation.Token).ConfigureAwait(false);
-
+        var result = await ResolveLookupAsync(query, lookup.Pending, completed, catalogues, SaveProgress,
+            operation.Token).ConfigureAwait(false);
         if (result.IsComplete)
         {
             lock (_sync)
@@ -225,10 +234,75 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
                     LatestComplete = true,
                     Pending = NvdLookup.Empty,
                     PendingSince = null,
-                    LastComplete = new CachedAdvisories(_time.GetUtcNow(), result.Advisories),
+                    LastComplete = new CachedAdvisories(_time.GetUtcNow(), result.Advisories, result.Applicability),
                 });
             }
         }
+
+        void SaveProgress(NvdLookup progress)
+        {
+            lock (_sync)
+            {
+                operation.Token.ThrowIfCancellationRequested();
+                SaveLookup(lookup with { Pending = progress });
+            }
+        }
+    }
+
+    private async Task<NvdLookup> ResolveLookupAsync(AdvisoryQuery query, NvdLookup pending,
+        Dictionary<string, NvdLookup> completed, Dictionary<CpeProduct, ImmutableArray<CpeIdentity>?> catalogues,
+        Action<NvdLookup> checkpoint, CancellationToken token)
+    {
+        var applicability = pending.Applicability;
+        if (applicability is null)
+        {
+            var names = ImmutableArray.CreateBuilder<CpeIdentity>();
+            CpeProduct[] candidates = query.Alternate is { } alternate ? [query.Product, alternate] : [query.Product];
+            foreach (var product in candidates)
+            {
+                if (!catalogues.TryGetValue(product, out var catalogue))
+                {
+                    catalogue = await _feeds.GetCatalogueAsync(product, token).ConfigureAwait(false);
+                    catalogues[product] = catalogue;
+                }
+
+                if (catalogue is not { } entries)
+                {
+                    return NvdLookup.Empty;
+                }
+
+                names.AddRange(entries.Where(cpe => cpe.Describes(query.Version)));
+            }
+
+            var matches = names.DistinctBy(cpe => cpe.Name, StringComparer.OrdinalIgnoreCase).Take(2).ToArray();
+            if (matches.Length != 1)
+            {
+                return new NvdLookup(0, []);
+            }
+
+            var identity = matches[0];
+            if (completed.TryGetValue(identity.Name, out var cached))
+            {
+                return cached;
+            }
+
+            applicability = await _feeds.GetApplicabilityAsync(identity, token).ConfigureAwait(false);
+            if (applicability is null)
+            {
+                return NvdLookup.Empty;
+            }
+
+            pending = pending with { Applicability = applicability };
+            checkpoint(pending);
+        }
+
+        var result = await _feeds.LookupAsync(applicability, pending, checkpoint, token).ConfigureAwait(false);
+        if (result.IsComplete)
+        {
+            completed[applicability.CpeName] = result;
+        }
+
+        return result;
     }
 
     private async Task RefreshKevAsync(bool manual, CancellationTokenSource operation)
@@ -272,13 +346,18 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
         var updated = seen.Union(matches);
         ImmutableArray<AdvisoryKey> additions = _state.Seen is null ? [] :
             [.. updated.Except(seen).OrderBy(key => key.DeviceId).ThenBy(key => key.CveId, StringComparer.Ordinal)];
-        var lastSuccess = snapshot.Devices.Any(d => d.SourceRetrievedAt is not null) && _state.LatestKevComplete
-            ? _state.LastAttempt
+        var sourceRetrievedAt = snapshot.Devices.Select(d => d.SourceRetrievedAt).Max();
+        var lastSuccess = sourceRetrievedAt is { } nvd && _state is { LatestKevComplete: true, Kev: { } kev }
+            ? (nvd > kev.RetrievedAt ? nvd : kev.RetrievedAt)
             : _state.LastSuccess;
         if (_state.Seen is null || additions.Length > 0 || lastSuccess > _state.LastSuccess ||
             (lastSuccess is not null && _state.LastSuccess is null))
         {
-            Save(_state with { Seen = updated, LastSuccess = lastSuccess });
+            Save(_state with
+            {
+                Seen = updated,
+                LastSuccess = _state.LastSuccess > lastSuccess ? _state.LastSuccess : lastSuccess,
+            });
         }
 
         return additions;
@@ -316,8 +395,15 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
             return new DeviceAdvisoryResult(device.DeviceId, DeviceAdvisoryStatus.DataUnavailable, null, false, []);
         }
 
+        if (complete.Applicability is not { } applicability ||
+            CpeIdentity.Read(applicability.CpeName) is not { } identity)
+        {
+            return new DeviceAdvisoryResult(device.DeviceId, DeviceAdvisoryStatus.Unresolved,
+                complete.RetrievedAt, source.LatestComplete, []);
+        }
+
         var advisories = complete.Advisories
-            .Select(advisory => AdvisoryMatcher.Match(firmware, advisory, _state.Kev))
+            .Select(advisory => AdvisoryMatcher.Match(firmware.Hardware, identity, applicability, advisory, _state.Kev))
             .OfType<DeviceAdvisory>()
             .OrderBy(a => a.CveId, StringComparer.Ordinal)
             .ToImmutableArray();
@@ -354,6 +440,7 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
     {
         _refresh?.Cancel();
         _refresh = null;
+        _activeQuery = null;
     }
 
     private void Reset()
@@ -361,6 +448,7 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
         CancelRefresh();
         _state = AdvisoryCache.Empty;
         _devices = [];
+        _queries = [];
         _hasInventory = false;
         _inventoryComplete = false;
         PublishSnapshot();

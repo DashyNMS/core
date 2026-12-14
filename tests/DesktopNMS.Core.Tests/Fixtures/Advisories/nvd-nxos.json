@@ -15,12 +15,14 @@
           {"operator": "OR", "cpeMatch": [{
             "vulnerable": true,
             "criteria": "cpe:2.3:o:cisco:nx-os:*:*:*:*:*:*:*:*",
+            "matchCriteriaId": "00000000-0000-0000-0000-000000000001",
             "versionStartIncluding": "7.0(3)I7(7)",
             "versionEndExcluding": "7.0(3)I7(10)"
           }]},
           {"operator": "OR", "negate": true, "cpeMatch": [{
             "vulnerable": true,
-            "criteria": "cpe:2.3:o:cisco:nx-os:7.0\\(3\\)i7\\(9\\):*:*:*:*:*:*:*"
+            "criteria": "cpe:2.3:o:cisco:nx-os:7.0\\(3\\)i7\\(9\\):*:*:*:*:*:*:*",
+            "matchCriteriaId": "00000000-0000-0000-0000-000000000002"
           }]}
         ]
       }]

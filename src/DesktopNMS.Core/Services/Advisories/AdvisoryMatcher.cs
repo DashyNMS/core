@@ -1,6 +1,4 @@
 using System.Collections.Immutable;
-using System.Text;
-using System.Text.RegularExpressions;
 
 namespace DesktopNMS.Core.Services.Advisories;
 
@@ -16,7 +14,8 @@ internal static class AdvisoryMatcher
     private static readonly Evaluation MissingCriteria = new(Truth.Unknown, Truth.Unknown, [],
         "NVD did not supply usable applicability criteria.");
 
-    internal static DeviceAdvisory? Match(MappedFirmware firmware, NvdAdvisory advisory, KevCatalogue? kev)
+    internal static DeviceAdvisory? Match(CpeProduct? hardware, CpeIdentity installed,
+        NvdApplicability applicability, NvdAdvisory advisory, KevCatalogue? kev)
     {
         if (string.Equals(advisory.Status, "Rejected", StringComparison.OrdinalIgnoreCase))
         {
@@ -25,7 +24,7 @@ internal static class AdvisoryMatcher
 
         var result = advisory.Configurations.IsEmpty
             ? MissingCriteria
-            : Combine("OR", false, advisory.Configurations.Select(config => Evaluate(firmware, config)));
+            : Combine("OR", false, advisory.Configurations.Select(config => Evaluate(hardware, installed, applicability, config)));
         if (result.Affected == Truth.No)
         {
             return null;
@@ -44,7 +43,8 @@ internal static class AdvisoryMatcher
             isPotential ? null : result.Missing);
     }
 
-    private static Evaluation Evaluate(MappedFirmware firmware, NvdConfiguration? config)
+    private static Evaluation Evaluate(CpeProduct? hardware, CpeIdentity installed,
+        NvdApplicability applicability, NvdConfiguration? config)
     {
         if (config is null || config.Nodes.IsDefaultOrEmpty)
         {
@@ -55,7 +55,7 @@ internal static class AdvisoryMatcher
         return Combine(operation, config.Negate, config.Nodes.Select(node =>
             node is null || node.CpeMatch.IsDefaultOrEmpty
                 ? MissingCriteria
-                : Combine(node.Operator, node.Negate, node.CpeMatch.Select(item => Evaluate(firmware, item)))));
+                : Combine(node.Operator, node.Negate, node.CpeMatch.Select(item => Evaluate(hardware, installed, applicability, item)))));
     }
 
     private static Evaluation Combine(string? operation, bool negate, IEnumerable<Evaluation> children)
@@ -86,16 +86,23 @@ internal static class AdvisoryMatcher
             [.. nodes.Where(node => node.Affected != Truth.No).SelectMany(node => node.Ranges).Distinct()], missing);
     }
 
-    private static Evaluation Evaluate(MappedFirmware firmware, NvdCriterion? item)
+    private static Evaluation Evaluate(CpeProduct? hardware, CpeIdentity installed,
+        NvdApplicability applicability, NvdCriterion? item)
     {
-        if (item is null || !TryReadCpe(item.Criteria, out var fields))
+        if (item is null || CpeIdentity.Read(item.Criteria) is not { } criterion)
         {
             return MissingCriteria;
         }
 
-        var identity = new CpeProduct(fields[0], fields[1], fields[2]);
-        var hardware = identity.Part == "h";
-        var target = hardware ? firmware.Hardware : firmware.Product;
+        var fields = criterion.Fields;
+        var identity = criterion.Product;
+        var isHardware = identity.Part == "h";
+        if (identity.Part is not ("h" or "o"))
+        {
+            return UnknownProduct;
+        }
+
+        var target = isHardware ? hardware : installed.Product;
         var hasWildcardIdentity = fields.Take(3).Any(field => field.Contains('*') || field.Contains('?'));
         if (hasWildcardIdentity || target is null)
         {
@@ -104,20 +111,15 @@ internal static class AdvisoryMatcher
 
         if (target != identity)
         {
-            // A different OS can be an environmental dependency. Its presence is unknown.
-            return hardware || item.Vulnerable ? new Evaluation(Truth.No, Truth.No, []) : UnknownProduct;
+            return !isHardware && item.Vulnerable ? new Evaluation(Truth.No, Truth.No, []) : UnknownProduct;
         }
 
         var hasVersionBounds = item.VersionStartIncluding is not null || item.VersionStartExcluding is not null ||
             item.VersionEndIncluding is not null || item.VersionEndExcluding is not null;
-        var condition = hardware
-            ? !hasVersionBounds && (fields[3] is "*" or "-") ? Truth.Yes : Truth.Unknown
-            : VersionMatches(firmware, fields[3], fields[4], item);
-        if (condition == Truth.Yes && fields.Skip(hardware ? 4 : 5).Any(value => value != "*"))
-        {
-            condition = Truth.Unknown;
-        }
-
+        var condition = isHardware
+            ? !hasVersionBounds && (fields[3] is "*" or "-") && fields.Skip(4).All(value => value == "*")
+                ? Truth.Yes : Truth.Unknown
+            : VersionMatches(installed, applicability, criterion, item.MatchCriteriaId, hasVersionBounds);
         var range = new AdvisoryRange(item.Criteria, item.VersionStartIncluding, item.VersionStartExcluding,
             item.VersionEndIncluding, item.VersionEndExcluding);
         return new Evaluation(condition, item.Vulnerable ? condition : Truth.No,
@@ -125,105 +127,36 @@ internal static class AdvisoryMatcher
             condition == Truth.Unknown ? "The reported release or platform does not establish the required CPE attributes." : null);
     }
 
-    private static Truth VersionMatches(MappedFirmware firmware, string version, string update, NvdCriterion item)
+    private static Truth VersionMatches(CpeIdentity installed, NvdApplicability applicability,
+        CpeIdentity criterion, Guid? matchId, bool hasVersionBounds)
     {
-        var exact = version switch
+        if (matchId is { } id)
         {
-            "*" => Truth.Yes,
-            "-" => Truth.No,
-            _ when version.Contains('*') || version.Contains('?') => Truth.Unknown,
-            _ => version == firmware.Version ? Truth.Yes : Truth.No,
-        };
-        if (firmware.IsNxOs && version == firmware.VersionCore && version != firmware.Version)
-        {
-            exact = update is "*" ? Truth.Yes :
-                update == firmware.Version[firmware.VersionCore.Length..] ? Truth.Yes : Truth.Unknown;
-        }
-        else if (firmware.IsNxOs && update is not ("*" or "-") && version + update == firmware.Version)
-        {
-            exact = Truth.Yes;
-        }
-        else if (firmware.IsNxOs && exact == Truth.No && firmware.Version.StartsWith(version, StringComparison.Ordinal) &&
-            char.IsAsciiLetter(firmware.Version[version.Length]))
-        {
-            exact = Truth.Unknown;
-        }
-        else if (exact == Truth.Yes && update is not ("*" or "-"))
-        {
-            exact = Truth.Unknown;
-        }
-
-        var bounds = new (string? Value, Func<int, bool> Includes)[]
-        {
-            (item.VersionStartIncluding, comparison => comparison >= 0),
-            (item.VersionStartExcluding, comparison => comparison > 0),
-            (item.VersionEndIncluding, comparison => comparison <= 0),
-            (item.VersionEndExcluding, comparison => comparison < 0),
-        };
-        foreach (var (value, includes) in bounds)
-        {
-            if (value is null)
+            if (applicability.Included.Contains(id))
             {
-                continue;
+                return Truth.Yes;
             }
-
-            var comparison = FirmwareMapping.CompareVersions(firmware.IsNxOs, firmware.Version, Unescape(value));
-            if (comparison is int order && !includes(order))
+            if (applicability.Excluded.Contains(id))
             {
                 return Truth.No;
             }
-            if (comparison is null && exact == Truth.Yes)
-            {
-                exact = Truth.Unknown;
-            }
         }
 
-        return exact;
+        if (hasVersionBounds || criterion.Fields.Skip(5).Any(value => value != "*") ||
+            (criterion.Version != "*" && criterion.Version.Any(c => c is '*' or '?')))
+        {
+            return Truth.Unknown;
+        }
+
+        if (criterion.Version == "*" || criterion.Version == installed.Version)
+        {
+            return criterion.Update == "*" || criterion.Update == installed.Update ? Truth.Yes : Truth.Unknown;
+        }
+
+        return ((criterion.Update is "*" or "-") && installed.Describes(criterion.Version)) ||
+            ((installed.Update is "*" or "-") && criterion.Describes(installed.Version))
+            ? Truth.Yes : Truth.No;
     }
-
-    private static bool TryReadCpe(string? criteria, out string[] fields)
-    {
-        fields = [];
-        if (criteria is null || !criteria.StartsWith("cpe:2.3:", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        var parts = new List<string>(11);
-        var part = new StringBuilder();
-        var escaped = false;
-        foreach (var character in criteria.AsSpan("cpe:2.3:".Length))
-        {
-            if (!escaped && character == ':')
-            {
-                parts.Add(part.ToString());
-                part.Clear();
-            }
-            else if (!escaped && character == '\\')
-            {
-                escaped = true;
-                continue;
-            }
-            else
-            {
-                part.Append(char.ToLowerInvariant(character));
-            }
-
-            escaped = false;
-        }
-
-        parts.Add(part.ToString());
-        if (escaped || parts.Count != 11 || parts.Any(string.IsNullOrEmpty))
-        {
-            return false;
-        }
-
-        fields = [.. parts];
-        return true;
-    }
-
-    private static string Unescape(string value) =>
-        Regex.Replace(value, @"\\(.)", "$1").ToLowerInvariant();
 
     private static DateTime AsUtc(DateTime source) => source.Kind == DateTimeKind.Unspecified
         ? DateTime.SpecifyKind(source, DateTimeKind.Utc)

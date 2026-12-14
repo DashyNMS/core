@@ -5,7 +5,8 @@ using System.Text.Json;
 
 namespace DesktopNMS.Core.Services.Advisories;
 
-internal sealed record CachedAdvisories(DateTimeOffset RetrievedAt, ImmutableArray<NvdAdvisory> Advisories);
+internal sealed record CachedAdvisories(
+    DateTimeOffset RetrievedAt, ImmutableArray<NvdAdvisory> Advisories, NvdApplicability? Applicability);
 
 internal sealed record AdvisoryLookupCache(
     AdvisoryQuery Query,
@@ -30,6 +31,12 @@ internal sealed record AdvisoryCache(
 
 internal sealed class AdvisoryCacheFile
 {
+    private static readonly JsonSerializerOptions ReadOptions = new()
+    {
+        RespectRequiredConstructorParameters = true,
+        RespectNullableAnnotations = true,
+    };
+
     private readonly string _accountDirectory;
     private readonly string _path;
 
@@ -47,14 +54,22 @@ internal sealed class AdvisoryCacheFile
         try
         {
             using var stream = File.OpenRead(_path);
-            var state = JsonSerializer.Deserialize<AdvisoryCache>(stream);
-            return state is { Enabled: true } && !state.Lookups.IsDefault ? state : AdvisoryCache.Empty;
+            var state = JsonSerializer.Deserialize<AdvisoryCache>(stream, ReadOptions);
+            return state is { Enabled: true } && !state.Lookups.IsDefault &&
+                state.Lookups.All(IsValid) && state.Lookups.Select(lookup => lookup.Query).Distinct().Count() == state.Lookups.Length
+                ? state : AdvisoryCache.Empty;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             return AdvisoryCache.Empty;
         }
     }
+
+    private static bool IsValid(AdvisoryLookupCache? lookup) =>
+        lookup is { Query.Product: not null, Pending: not null } &&
+        !lookup.Pending.Advisories.IsDefault && lookup.Pending.Advisories.All(advisory => advisory is not null) &&
+        (lookup.LastComplete is null || !lookup.LastComplete.Advisories.IsDefault &&
+            lookup.LastComplete.Advisories.All(advisory => advisory is not null));
 
     internal void Save(AdvisoryCache state)
     {

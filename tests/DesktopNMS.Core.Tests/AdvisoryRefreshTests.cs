@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Text.Json.Nodes;
 using DesktopNMS.Core.Models;
 using DesktopNMS.Core.Services.Advisories;
 using Xunit;
@@ -35,6 +36,7 @@ public sealed class AdvisoryRefreshTests : IDisposable
             Nx(13, " 7.0(3)i7(8) "),
             Nx(14, "7.0(3)I7(8) raw secret"),
             new() { DeviceId = 15, Os = "unmapped", Version = "99.2.3" },
+            Nx(16, "v7.0(3)I7(8)"),
         ];
 
         service.UpdateVisibleDevices(devices, true);
@@ -45,19 +47,24 @@ public sealed class AdvisoryRefreshTests : IDisposable
         service.UpdateVisibleDevices(devices, true);
         Assert.Empty(await service.RefreshAsync());
         Assert.Empty(await service.RefreshAsync());
-        Assert.Equal(2, requests.Count);
+        Assert.Equal(4, requests.Count);
         Assert.Equal("services.nvd.nist.gov", requests[0].Host);
-        Assert.Equal(@"?virtualMatchString=cpe:2.3:o:cisco:nx-os:7.0\(3\)i7\(8\):*:*:*:*:*:*:*&startIndex=0&resultsPerPage=2000",
+        Assert.Equal("/rest/json/cpes/2.0", requests[0].AbsolutePath);
+        Assert.Equal("?cpeMatchString=cpe:2.3:o:cisco:nx-os:*:*:*:*:*:*:*:*&resultsPerPage=2000&startIndex=0",
             Uri.UnescapeDataString(requests[0].Query));
-        Assert.Empty(requests[1].Query);
+        Assert.Equal("/rest/json/cpematch/2.0", requests[1].AbsolutePath);
+        Assert.Contains($"matchStringSearch={NxName}", Uri.UnescapeDataString(requests[1].Query));
+        Assert.Equal(@"?cpeName=cpe:2.3:o:cisco:nx-os:7.0\(3\)i7\(8\):*:*:*:*:*:*:*&startIndex=0&resultsPerPage=2000",
+            Uri.UnescapeDataString(requests[2].Query));
+        Assert.Empty(requests[3].Query);
         Assert.Equal(DeviceAdvisoryStatus.Unresolved, service.Snapshot.Devices[2].Status);
         Assert.Equal(DeviceAdvisoryStatus.UnsupportedProduct, service.Snapshot.Devices[3].Status);
 
         _clock.Advance(TimeSpan.FromDays(1));
         Assert.Empty(await service.RefreshAsync());
-        Assert.Equal(4, requests.Count);
+        Assert.Equal(8, requests.Count);
         Assert.Empty(await service.RefreshAsync(manual: true));
-        Assert.Equal(6, requests.Count);
+        Assert.Equal(12, requests.Count);
     }
 
     [Fact]
@@ -159,9 +166,9 @@ public sealed class AdvisoryRefreshTests : IDisposable
         var starts = new List<int>();
         using var http = new HttpClient(new FeedHandler((request, _) =>
         {
-            if (request.RequestUri!.Host == "www.cisa.gov")
+            if (request.RequestUri!.AbsolutePath != "/rest/json/cves/2.0")
             {
-                return Task.FromResult(Ok(Kev));
+                return Task.FromResult(Response(request));
             }
 
             var secondPage = request.RequestUri.Query.Contains("startIndex=1", StringComparison.Ordinal);
@@ -252,11 +259,187 @@ public sealed class AdvisoryRefreshTests : IDisposable
         Assert.Empty(upgraded.Advisories);
     }
 
+    [Fact]
+    public async Task Keeps_an_inflight_query_when_another_visible_device_uses_it()
+    {
+        var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var http = new HttpClient(new FeedHandler(async (request, token) =>
+        {
+            if (request.RequestUri!.AbsolutePath == "/rest/json/cves/2.0")
+            {
+                started.SetResult(token);
+                await release.Task.WaitAsync(token);
+            }
+            return Response(request);
+        }));
+        using var service = Service(http);
+        service.EnableAfterDisclosure();
+        service.UpdateVisibleDevices([Nx(1)], false);
+        var refresh = service.RefreshAsync();
+        var token = await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        service.UpdateVisibleDevices([Nx(1), Nx(2)], true);
+        try
+        {
+            Assert.False(token.IsCancellationRequested);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+        Assert.Empty(await refresh.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.All(service.Snapshot.Devices, result => Assert.Equal(DeviceAdvisoryStatus.PotentialMatches, result.Status));
+        Assert.Equal(2, service.Snapshot.Devices.Length);
+    }
+
+    [Fact]
+    public async Task Removing_a_failed_query_does_not_advance_last_success()
+    {
+        using var http = new HttpClient(new FeedHandler((request, _) =>
+            Task.FromResult(request.RequestUri!.AbsolutePath == "/rest/json/cves/2.0" &&
+                Uri.UnescapeDataString(request.RequestUri.Query).Contains(FixedNxName, StringComparison.Ordinal)
+                ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : Response(request))));
+        using var service = Service(http);
+        service.EnableAfterDisclosure();
+        service.UpdateVisibleDevices([Nx(1)], true);
+        await service.RefreshAsync();
+        var success = service.Snapshot.LastSuccess;
+        Assert.NotNull(success);
+
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        service.UpdateVisibleDevices([Nx(1), Nx(2, "7.0(3)I7(9)")], true);
+        await service.RefreshAsync();
+        Assert.Equal(_clock.GetUtcNow(), service.Snapshot.LastAttempt);
+        service.UpdateVisibleDevices([Nx(1)], true);
+        await service.RefreshAsync();
+
+        Assert.Equal(success, service.Snapshot.LastSuccess);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Invalid_or_duplicate_cache_entries_disable_cache_recovery(bool duplicate)
+    {
+        using var http = new HttpClient(new FeedHandler((request, _) => Task.FromResult(Response(request))));
+        using (var service = Service(http))
+        {
+            service.EnableAfterDisclosure();
+            service.UpdateVisibleDevices([Nx(1)], true);
+            await service.RefreshAsync();
+        }
+
+        var path = Assert.Single(Directory.EnumerateFiles(_directory, "*.json", SearchOption.AllDirectories));
+        var state = JsonNode.Parse(File.ReadAllText(path))!;
+        var entries = state["Lookups"]!.AsArray();
+        entries.Add(duplicate ? entries[0]!.DeepClone() : new JsonObject());
+        File.WriteAllText(path, state.ToJsonString());
+
+        using var reopened = Service(http);
+        Assert.False(reopened.Snapshot.Enabled);
+        Assert.Empty(reopened.Snapshot.Devices);
+    }
+
+    [Fact]
+    public async Task Uses_a_catalogued_split_release_and_leaves_an_ambiguous_product_unresolved()
+    {
+        const string ambiguousJunos = "cpe:2.3:o:juniper:junos:24.1:r1:*:*:*:*:*:*";
+        const string ambiguousEvolved = "cpe:2.3:o:juniper:junos_os_evolved:24.1:r1:*:*:*:*:*:*";
+        const string junos = "cpe:2.3:o:juniper:junos:23.4:r2-s6:*:*:*:*:*:*";
+        var queried = new List<string>();
+        using var http = new HttpClient(new FeedHandler((request, _) =>
+        {
+            var uri = request.RequestUri!;
+            var query = Uri.UnescapeDataString(uri.Query);
+            if (uri.AbsolutePath == "/rest/json/cpes/2.0")
+            {
+                string[] names = query switch
+                {
+                    var q when q.Contains(":juniper:junos:", StringComparison.Ordinal) => [junos, ambiguousJunos],
+                    var q when q.Contains(":juniper:junos_os_evolved:", StringComparison.Ordinal) => [ambiguousEvolved],
+                    _ => [],
+                };
+                return Task.FromResult(Ok(CpeCatalogue(names)));
+            }
+
+            if (uri.Host == "services.nvd.nist.gov")
+            {
+                Assert.Contains(junos, query, StringComparison.Ordinal);
+                queried.Add(uri.AbsolutePath);
+            }
+            return Task.FromResult(Response(request, """{"startIndex":0,"totalResults":0,"vulnerabilities":[]}"""));
+        }));
+        using var service = Service(http);
+        service.EnableAfterDisclosure();
+        service.UpdateVisibleDevices([
+            new Device { DeviceId = 1, Os = "junos", Version = "24.1R1" },
+            new Device { DeviceId = 2, Os = "junos", Version = "23.4R2-S6" },
+        ], true);
+
+        await service.RefreshAsync();
+
+        Assert.Equal(["/rest/json/cpematch/2.0", "/rest/json/cves/2.0"], queried);
+        Assert.Equal(DeviceAdvisoryStatus.Unresolved, service.Snapshot.Devices[0].Status);
+        Assert.Equal(DeviceAdvisoryStatus.NoKnownMatches, service.Snapshot.Devices[1].Status);
+    }
+
+    [Theory]
+    [InlineData("ios", "cisco", "ios", "15.1", "15.2")]
+    [InlineData("iosxe", "cisco", "ios_xe", "17.9.4", "17.9.5")]
+    [InlineData("iosxr", "cisco", "ios_xr", "7.9.1", "7.9.2")]
+    [InlineData("junos", "juniper", "junos", "23.4", "24.1")]
+    [InlineData("routeros", "mikrotik", "routeros", "7.12.1", "7.12.2")]
+    [InlineData("panos", "paloaltonetworks", "pan-os", "10.1.12-h1", "10.1.12-h2")]
+    [InlineData("arubaos", "arubanetworks", "arubaos", "8.10.0.4", "8.10.0.5")]
+    [InlineData("arubaos-cx", "hpe", "arubaos-cx", "10.06.0001", "10.06.0170")]
+    [InlineData("unifi", "ui", "unifi_ap_ac_lite_firmware", "5.2.7", "5.2.8", "UAP-AC-LITE")]
+    public async Task Applies_catalogued_ranges_to_each_family_without_a_version_comparator(
+        string os, string vendor, string product, string affected, string fixedVersion, string? hardware = null)
+    {
+        var affectedName = $"cpe:2.3:o:{vendor}:{product}:{affected}:*:*:*:*:*:*:*";
+        var fixedName = $"cpe:2.3:o:{vendor}:{product}:{fixedVersion}:*:*:*:*:*:*:*";
+        var advisory = Fixture.Replace(":cisco:nx-os:", $":{vendor}:{product}:", StringComparison.Ordinal);
+        using var http = new HttpClient(new FeedHandler((request, _) =>
+        {
+            var uri = request.RequestUri!;
+            var query = Uri.UnescapeDataString(uri.Query);
+            return Task.FromResult(Ok(uri.AbsolutePath switch
+            {
+                "/rest/json/cpes/2.0" when query.Contains($":{vendor}:{product}:", StringComparison.Ordinal) =>
+                    CpeCatalogue(affectedName, fixedName),
+                "/rest/json/cpes/2.0" => CpeCatalogue(),
+                "/rest/json/cpematch/2.0" => CpeMatches((RangeId, affectedName)),
+                "/rest/json/cves/2.0" => advisory,
+                _ => Kev,
+            }));
+        }));
+        using var service = Service(http);
+        service.EnableAfterDisclosure();
+        service.UpdateVisibleDevices([
+            new Device { DeviceId = 1, Os = os, Version = affected, Hardware = hardware },
+            new Device { DeviceId = 2, Os = os, Version = fixedVersion, Hardware = hardware },
+        ], true);
+
+        await service.RefreshAsync();
+
+        Assert.Equal(DeviceAdvisoryStatus.PotentialMatches, service.Snapshot.Devices[0].Status);
+        Assert.Equal(DeviceAdvisoryStatus.NoKnownMatches, service.Snapshot.Devices[1].Status);
+    }
+
     private AdvisoryRefreshService Service(HttpClient http, string account = "private-account", string connection = "private-server")
         => new(_directory, account, connection, new AdvisoryFeeds(http, _clock, TimeSpan.Zero), _clock);
 
     private static HttpResponseMessage Response(HttpRequestMessage request, string? nvd = null) =>
-        Ok(request.RequestUri!.Host == "www.cisa.gov" ? Kev : nvd ?? Fixture);
+        Ok(request.RequestUri!.AbsolutePath switch
+        {
+            "/rest/json/cpes/2.0" => CpeCatalogue(NxName, FixedNxName),
+            "/rest/json/cpematch/2.0" when Uri.UnescapeDataString(request.RequestUri.Query).Contains(
+                FixedNxName, StringComparison.Ordinal) => CpeMatches((RangeId, FixedNxName), (NegatedId, FixedNxName)),
+            "/rest/json/cpematch/2.0" => CpeMatches((RangeId, NxName), (NegatedId, FixedNxName)),
+            "/rest/json/cves/2.0" => nvd ?? Fixture,
+            _ => Kev,
+        });
 
     private static Device Nx(int id, string version = "7.0(3)I7(8)") => new()
     {

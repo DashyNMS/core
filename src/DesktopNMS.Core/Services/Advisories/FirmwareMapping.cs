@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Text.RegularExpressions;
 using DesktopNMS.Core.Models;
 
 namespace DesktopNMS.Core.Services.Advisories;
@@ -7,17 +6,29 @@ namespace DesktopNMS.Core.Services.Advisories;
 internal sealed record DeviceFirmware(
     int DeviceId, string Os, string Hardware, string Version, bool Conflicting = false);
 
-internal sealed record MappedFirmware(CpeProduct Product, string Version, string VersionCore, CpeProduct? Hardware)
+internal sealed record MappedFirmware(
+    CpeProduct Product, string Version, CpeProduct? Hardware, CpeProduct? Alternate = null)
 {
-    internal AdvisoryQuery Query => new(Product, Version);
-
-    internal bool IsNxOs => Product == FirmwareMapping.NxOs;
+    internal AdvisoryQuery Query => new(Product, Version, Alternate);
 }
 
-internal static partial class FirmwareMapping
+internal static class FirmwareMapping
 {
-    internal static readonly CpeProduct NxOs = new("o", "cisco", "nx-os");
-    private static readonly CpeProduct FortiOs = new("o", "fortinet", "fortios");
+    private static readonly CpeProduct[] UnifiAcLite = [new("o", "ui", "unifi_ap_ac_lite_firmware")];
+
+    private static readonly Dictionary<string, CpeProduct[]> Products = new(StringComparer.Ordinal)
+    {
+        ["nxos"] = [new("o", "cisco", "nx-os")],
+        ["fortigate"] = [new("o", "fortinet", "fortios")],
+        ["ios"] = [new("o", "cisco", "ios")],
+        ["iosxe"] = [new("o", "cisco", "ios_xe")],
+        ["iosxr"] = [new("o", "cisco", "ios_xr")],
+        ["junos"] = [new("o", "juniper", "junos"), new("o", "juniper", "junos_os_evolved")],
+        ["routeros"] = [new("o", "mikrotik", "routeros")],
+        ["arubaos"] = [new("o", "arubanetworks", "arubaos")],
+        ["arubaos-cx"] = [new("o", "hpe", "arubaos-cx")],
+        ["panos"] = [new("o", "paloaltonetworks", "pan-os")],
+    };
 
     internal static ImmutableArray<DeviceFirmware> VisibleDevices(IEnumerable<Device> devices) =>
         [.. devices.Where(d => d.DeviceId > 0)
@@ -35,13 +46,10 @@ internal static partial class FirmwareMapping
             return (null, DeviceAdvisoryStatus.Unresolved);
         }
 
-        var product = device.Os switch
-        {
-            "nxos" => NxOs,
-            "fortigate" => FortiOs,
-            _ => null,
-        };
-        if (product is null)
+        var products = device.Os == "unifi" && device.Hardware == "uap-ac-lite"
+            ? UnifiAcLite
+            : Products.GetValueOrDefault(device.Os);
+        if (products is null)
         {
             return (null, DeviceAdvisoryStatus.UnsupportedProduct);
         }
@@ -51,16 +59,12 @@ internal static partial class FirmwareMapping
             return (null, DeviceAdvisoryStatus.MissingVersion);
         }
 
-        var match = (product == NxOs ? NxVersion() : NumericRelease()).Match(device.Version);
-        if (!match.Success)
-        {
-            return (null, DeviceAdvisoryStatus.Unresolved);
-        }
-
+        var product = products[0];
         var hardware = device.Hardware switch
         {
             "n9k-c93180yc-fx" or "nexus9000 c93180yc-fx" => new CpeProduct("h", "cisco", "nexus_93180yc-fx"),
             "fortigate-60f" or "fortigate 60f" => new CpeProduct("h", "fortinet", "fortigate_60f"),
+            "uap-ac-lite" => new CpeProduct("h", "ui", "unifi_ap_ac_lite"),
             _ => null,
         };
         if (hardware is not null && hardware.Vendor != product.Vendor)
@@ -68,47 +72,9 @@ internal static partial class FirmwareMapping
             return (null, DeviceAdvisoryStatus.Unresolved);
         }
 
-        return (new MappedFirmware(product, device.Version,
-            product == NxOs ? match.Groups["core"].Value : device.Version, hardware), DeviceAdvisoryStatus.DataUnavailable);
+        return (new MappedFirmware(product, device.Version, hardware, products.ElementAtOrDefault(1)),
+            DeviceAdvisoryStatus.DataUnavailable);
     }
-
-    internal static int? CompareVersions(bool isNxOs, string installed, string bound)
-    {
-        var regex = isNxOs ? NxVersion() : NumericRelease();
-        var left = regex.Match(installed);
-        var right = regex.Match(bound);
-        if (!left.Success || !right.Success)
-        {
-            return null;
-        }
-
-        var release = (int.Parse(left.Groups["major"].Value), int.Parse(left.Groups["minor"].Value))
-            .CompareTo((int.Parse(right.Groups["major"].Value), int.Parse(right.Groups["minor"].Value)));
-        if (release != 0)
-        {
-            return release;
-        }
-
-        if (left.Groups["patch"].Success != right.Groups["patch"].Success ||
-            left.Groups["train"].Value != right.Groups["train"].Value)
-        {
-            return null;
-        }
-
-        return (Number(left, "patch"), Number(left, "trainNumber"), Number(left, "build"))
-            .CompareTo((Number(right, "patch"), Number(right, "trainNumber"), Number(right, "build")));
-    }
-
-    private static int Number(Match match, string group) =>
-        match.Groups[group].Success ? int.Parse(match.Groups[group].Value) : 0;
 
     private static string Normalize(string? value) => value?.Trim().ToLowerInvariant() ?? "";
-
-    [GeneratedRegex(@"\A(?<major>[0-9]{1,5})\.(?<minor>[0-9]{1,5})\.(?<patch>[0-9]{1,5})\z",
-        RegexOptions.CultureInvariant)]
-    private static partial Regex NumericRelease();
-
-    [GeneratedRegex(@"\A(?<core>(?<major>[0-9]{1,5})\.(?<minor>[0-9]{1,5}))(?:\((?<patch>[0-9]{1,5})\)(?:(?<train>[a-z])(?:(?<trainNumber>[0-9]{1,5})\((?<build>[0-9]{1,5})\))?)?)?\z",
-        RegexOptions.CultureInvariant)]
-    private static partial Regex NxVersion();
 }
