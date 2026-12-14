@@ -1,0 +1,41 @@
+# Firmware advisories
+
+Core checks firmware against the NIST National Vulnerability Database (NVD) and the CISA Known Exploited Vulnerabilities (KEV) catalogue. It evaluates applicability against LibreNMS API v0 device rows on the client. A potential match means the visible evidence meets the advisory conditions. KEV is a property of the CVE and does not establish that a device was compromised.
+
+Core looks up the mapped product in NVD's CPE dictionary and compares the reported release with published CPE version and update fields. Once it finds one concrete CPE, it uses that name for the CVE lookup and reads NVD's expanded match criteria to establish membership in version ranges. The client evaluates the advisory's AND, OR, negation, and hardware conditions. All families use this path. If the dictionary has no unique name for the release or NVD provides insufficient range evidence, Core reports unresolved applicability.
+
+## Consumer contract
+
+- Create one `AdvisoryRefreshService` for the active account and connection. Pass stable, opaque application IDs that distinguish access scopes. Dispose the old service when you switch accounts or servers. The default cache lives under `AppPaths.DataDirectory`.
+- Display `ConsentDisclosure` and wait for acceptance before calling `EnableAfterDisclosure()`. Checks default to off. NVD receives mapped product fields and a published CPE name after a unique release match, plus pagination parameters. CISA receives a request for its public catalogue.
+- Pass the current connection's authorised `Device` rows to `UpdateVisibleDevices` before reading a snapshot or refreshing. The input replaces the visible set. Use `isComplete: false` for partial or last-known offline inventories. Pass only rows the active scope is still authorised to use. On permission loss, remove the inaccessible rows immediately. An offline restart can show cached advisory evidence after the host supplies those rows again.
+- Call `RefreshAsync()` from the active inventory poll. Core limits automatic attempts to once a day per mapped product and version. Pass `manual: true` for a retry and use the cancellation token to stop the poll. Interrupted pages can resume within two days.
+- Share `IAdvisorySnapshotProvider` with read-only consumers such as Intelligence. Read `Snapshot` again after an inventory or consent change. Use `SourceRetrievedAt`, `IsCurrent`, `HasPartialCoverage` and `LastSuccess` to explain coverage and age. `IsCurrent` describes the outcome of the latest lookup. Calculate elapsed age from the source timestamp. `IsKevCurrent` describes the latest catalogue attempt. An unavailable source and a complete lookup with no known match have distinct statuses.
+- Use the keys returned by `RefreshAsync()` for notifications. The first complete inventory with complete NVD lookups establishes a quiet baseline. Partial or offline inventories leave it intact. Core persists seen device/CVE pairs for the connection across restarts.
+- Call `Disable()` when the user turns checks off. It cancels pending work and clears that connection's cache and baseline. On sign-out, call `SignOut()` to cancel pending work and clear the signed-out account's saved connections. `Dispose()` ends the active session and preserves its cache for the next launch.
+
+## Coverage
+
+| Family | LibreNMS OS | Support |
+| --- | --- | --- |
+| Cisco IOS | `ios` | `cisco:ios` |
+| Cisco IOS XE | `iosxe` | `cisco:ios_xe` |
+| Cisco IOS XR | `iosxr` | `cisco:ios_xr` |
+| Cisco NX-OS | `nxos` | `cisco:nx-os`. Verified hardware alias for Nexus 93180YC-FX. |
+| Fortinet FortiOS | `fortigate` | `fortinet:fortios`. Verified hardware alias for FortiGate 60F. |
+| Juniper Junos | `junos` | `juniper:junos` and `juniper:junos_os_evolved`. A release found under both products stays unresolved. |
+| MikroTik RouterOS | `routeros` | `mikrotik:routeros` |
+| ArubaOS | `arubaos` | `arubanetworks:arubaos` |
+| ArubaOS-CX | `arubaos-cx` | `hpe:arubaos-cx` |
+| Palo Alto PAN-OS | `panos` | `paloaltonetworks:pan-os` |
+| UniFi | `unifi` | `ui:unifi_ap_ac_lite_firmware` for `UAP-AC-LITE`. Other UniFi hardware is unsupported. |
+
+Conditional advisories may require software, hardware or platform data beyond the visible inventory. The synthetic NX-OS fixture includes a range and a negated build. The refresh tests cover affected and fixed releases across the mapped families.
+
+## Sources
+
+This product uses data from the NVD API but is not endorsed or certified by the NVD. [NVD CVE API](https://nvd.nist.gov/developers/vulnerabilities) · [NVD CPE and CPE Match APIs](https://nvd.nist.gov/developers/products)
+
+CISA publishes the Known Exploited Vulnerabilities Catalogue under CC0 1.0. [CISA KEV data and licence](https://github.com/cisagov/kev-data#license)
+
+LibreNMS provides the OS names and NVD aliases used for [NX-OS](https://github.com/librenms/librenms/blob/26.12.0/resources/definitions/os_detection/nxos.yaml) and [FortiOS](https://github.com/librenms/librenms/blob/26.12.0/resources/definitions/os_detection/fortigate.yaml).

@@ -1,0 +1,62 @@
+using System.Collections.Immutable;
+using System.Text;
+
+namespace DesktopNMS.Core.Services.Advisories;
+
+internal sealed record CpeIdentity(string Name, ImmutableArray<string> Fields)
+{
+    internal CpeProduct Product => new(Fields[0], Fields[1], Fields[2]);
+    internal string Version => Fields[3];
+    internal string Update => Fields[4];
+
+    internal bool Describes(string release)
+    {
+        bool IsReported(string name) => name == release || "v" + name == release;
+        return Update is "*" or "-"
+            ? IsReported(Version)
+            : IsReported(Version + Update) || IsReported(Version + "-" + Update);
+    }
+
+    internal static CpeIdentity? Read(string? name)
+    {
+        const string prefix = "cpe:2.3:";
+        if (name is null || !name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var fields = ImmutableArray.CreateBuilder<string>(11);
+        var field = new StringBuilder();
+        var escaped = false;
+        foreach (var character in name.AsSpan(prefix.Length))
+        {
+            if (!escaped && character == ':')
+            {
+                fields.Add(field.ToString());
+                field.Clear();
+            }
+            else if (!escaped && character == '\\')
+            {
+                escaped = true;
+                continue;
+            }
+            else
+            {
+                field.Append(char.ToLowerInvariant(character));
+            }
+
+            escaped = false;
+        }
+
+        fields.Add(field.ToString());
+        if (escaped || fields.Count != 11 || fields.Any(string.IsNullOrEmpty))
+        {
+            return null;
+        }
+
+        return new CpeIdentity(name, fields.MoveToImmutable());
+    }
+}
+
+internal sealed record NvdApplicability(
+    string CpeName, ImmutableHashSet<Guid> Included, ImmutableHashSet<Guid> Excluded);
