@@ -1,0 +1,29 @@
+{
+  "startIndex": 0,
+  "totalResults": 1,
+  "vulnerabilities": [{
+    "cve": {
+      "id": "CVE-2099-1001",
+      "published": "2099-01-02T03:04:05.000",
+      "lastModified": "2099-01-03T03:04:05.000",
+      "descriptions": [{"lang": "en", "value": "Synthetic NX-OS advisory."}],
+      "references": [{"url": "https://example.test/advisory"}],
+      "metrics": {"cvssMetricV31": [{"cvssData": {"version": "3.1", "baseScore": 8.6, "baseSeverity": "HIGH"}}]},
+      "configurations": [{
+        "operator": "AND",
+        "nodes": [
+          {"operator": "OR", "cpeMatch": [{
+            "vulnerable": true,
+            "criteria": "cpe:2.3:o:cisco:nx-os:*:*:*:*:*:*:*:*",
+            "versionStartIncluding": "7.0(3)I7(7)",
+            "versionEndExcluding": "7.0(3)I7(10)"
+          }]},
+          {"operator": "OR", "negate": true, "cpeMatch": [{
+            "vulnerable": true,
+            "criteria": "cpe:2.3:o:cisco:nx-os:7.0\\(3\\)i7\\(9\\):*:*:*:*:*:*:*"
+          }]}
+        ]
+      }]
+    }
+  }]
+}
