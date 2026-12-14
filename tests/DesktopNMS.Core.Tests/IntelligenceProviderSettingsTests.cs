@@ -9,13 +9,30 @@ namespace DesktopNMS.Core.Tests;
 public sealed class IntelligenceProviderSettingsTests
 {
     [Fact]
-    public void Settings_saved_before_providers_start_on_ChatGPT()
+    public void New_and_legacy_settings_leave_provider_selection_to_the_app()
     {
         var settings = JsonSerializer.Deserialize<AppSettings>("""{"IntelligenceModel":"gpt-example"}""")!;
 
-        Assert.Equal(AppSettings.IntelligenceProviderChatGpt, settings.IntelligenceProvider);
+        Assert.Equal(string.Empty, new AppSettings().IntelligenceProvider);
+        Assert.Equal(string.Empty, settings.IntelligenceProvider);
         Assert.Equal("gpt-example", settings.IntelligenceModel);
         Assert.Empty(settings.IntelligenceProviders);
+    }
+
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("  ", "")]
+    [InlineData("chatgpt", "chatgpt")]
+    [InlineData("gemini", "gemini")]
+    public void Provider_preference_and_removal_survive_reload(string provider, string expected)
+    {
+        var settings = new AppSettings { IntelligenceProvider = provider };
+        settings.IntelligenceProviders[AppSettings.IntelligenceProviderCopilot] = new() { Added = false };
+        var restored = JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(settings.Clone()))!;
+        restored.Normalise();
+
+        Assert.Equal(expected, restored.IntelligenceProvider);
+        Assert.False(restored.IntelligenceProviders[AppSettings.IntelligenceProviderCopilot].Added);
     }
 
     [Fact]
@@ -90,7 +107,7 @@ public sealed class IntelligenceProviderSettingsTests
         settings.Normalise();
         var copy = settings.Clone();
 
-        Assert.Equal(AppSettings.IntelligenceProviderChatGpt, copy.IntelligenceProvider);
+        Assert.Equal(string.Empty, copy.IntelligenceProvider);
         Assert.Equal(string.Empty, copy.IntelligencePersonality);
         Assert.Equal(["claude-code"], copy.IntelligenceProviders.Keys);
         Assert.Empty(copy.IntelligenceProviders["claude-code"].HiddenModels);

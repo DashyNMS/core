@@ -373,12 +373,13 @@ public sealed class AppSettings
     public string? IntelligenceModel { get; set; }
 
     /// <summary>
-    /// The provider a new conversation starts with: <see cref="IntelligenceProviderChatGpt"/>,
+    /// The preferred provider for new conversations, or an empty string to let the app choose:
+    /// <see cref="IntelligenceProviderChatGpt"/>,
     /// <see cref="IntelligenceProviderCodex"/>, <see cref="IntelligenceProviderClaudeCode"/>,
     /// <see cref="IntelligenceProviderCopilot"/> or <see cref="IntelligenceProviderGemini"/>
     /// (#97). Each saved chat keeps its own, so changing this never moves an existing conversation.
     /// </summary>
-    public string IntelligenceProvider { get; set; } = IntelligenceProviderChatGpt;
+    public string IntelligenceProvider { get; set; } = string.Empty;
 
     public const string IntelligenceProviderChatGpt = "chatgpt";
     public const string IntelligenceProviderCodex = "codex";
@@ -639,7 +640,7 @@ public sealed class AppSettings
         if (PollIntervalSeconds > 3600) PollIntervalSeconds = 3600;
 
         // A hand-edited or damaged file can hold nulls here; Clone and the providers page assume none.
-        IntelligenceProvider = string.IsNullOrEmpty(IntelligenceProvider) ? IntelligenceProviderChatGpt : IntelligenceProvider;
+        if (string.IsNullOrWhiteSpace(IntelligenceProvider)) IntelligenceProvider = string.Empty;
         IntelligencePersonality ??= string.Empty;
         IntelligenceProviders = (IntelligenceProviders ?? new())
             .Where(kv => kv.Value is not null)
