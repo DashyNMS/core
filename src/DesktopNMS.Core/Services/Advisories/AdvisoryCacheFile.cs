@@ -1,0 +1,94 @@
+using System.Collections.Immutable;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace DesktopNMS.Core.Services.Advisories;
+
+internal sealed record CachedAdvisories(DateTimeOffset RetrievedAt, ImmutableArray<NvdAdvisory> Advisories);
+
+internal sealed record AdvisoryLookupCache(
+    AdvisoryQuery Query,
+    DateTimeOffset LastAttempt,
+    CachedAdvisories? LastComplete,
+    NvdLookup Pending,
+    DateTimeOffset? PendingSince,
+    bool LatestComplete);
+
+internal sealed record AdvisoryCache(
+    bool Enabled,
+    DateTimeOffset? LastAttempt,
+    DateTimeOffset? LastSuccess,
+    KevCatalogue? Kev,
+    DateTimeOffset? KevLastAttempt,
+    bool LatestKevComplete,
+    ImmutableArray<AdvisoryLookupCache> Lookups,
+    ImmutableHashSet<AdvisoryKey>? Seen)
+{
+    internal static readonly AdvisoryCache Empty = new(false, null, null, null, null, false, [], null);
+}
+
+internal sealed class AdvisoryCacheFile
+{
+    private readonly string _accountDirectory;
+    private readonly string _path;
+
+    internal AdvisoryCacheFile(string dataDirectory, string accountId, string connectionId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionId);
+        _accountDirectory = Path.Combine(Path.GetFullPath(dataDirectory), "cache", "advisories", ScopeHash(accountId));
+        _path = Path.Combine(_accountDirectory, $"{ScopeHash(connectionId)}.json");
+    }
+
+    internal AdvisoryCache Load()
+    {
+        try
+        {
+            using var stream = File.OpenRead(_path);
+            var state = JsonSerializer.Deserialize<AdvisoryCache>(stream);
+            return state is { Enabled: true } && !state.Lookups.IsDefault ? state : AdvisoryCache.Empty;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return AdvisoryCache.Empty;
+        }
+    }
+
+    internal void Save(AdvisoryCache state)
+    {
+        Directory.CreateDirectory(_accountDirectory);
+        var temp = _path + ".tmp";
+        using (var stream = File.Create(temp))
+        {
+            JsonSerializer.Serialize(stream, state);
+        }
+        File.Move(temp, _path, overwrite: true);
+    }
+
+    internal void Clear()
+    {
+        if (Directory.Exists(_accountDirectory))
+        {
+            try
+            {
+                File.Delete(_path);
+            }
+            finally
+            {
+                File.Delete(_path + ".tmp");
+            }
+        }
+    }
+
+    internal void ClearAccount()
+    {
+        if (Directory.Exists(_accountDirectory))
+        {
+            Directory.Delete(_accountDirectory, recursive: true);
+        }
+    }
+
+    private static string ScopeHash(string id) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id)));
+}

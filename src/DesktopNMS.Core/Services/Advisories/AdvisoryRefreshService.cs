@@ -1,0 +1,368 @@
+using System.Collections.Immutable;
+using DesktopNMS.Core.Configuration;
+using DesktopNMS.Core.Models;
+
+namespace DesktopNMS.Core.Services.Advisories;
+
+public interface IAdvisorySnapshotProvider
+{
+    AdvisorySnapshot Snapshot { get; }
+}
+
+public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposable
+{
+    public const string ConsentDisclosure =
+        "Vulnerability checks send the mapped vendor, product and firmware version directly to NIST's National Vulnerability Database (NVD).";
+
+    public const string NvdNotice =
+        "This product uses data from the NVD API but is not endorsed or certified by the NVD.";
+    public const string KevNotice = "Source: CISA Known Exploited Vulnerabilities Catalog (CC0 1.0).";
+
+    private static readonly TimeSpan RefreshInterval = TimeSpan.FromDays(1);
+    private static readonly TimeSpan ResumeWindow = TimeSpan.FromDays(2);
+    private static readonly AdvisorySnapshot Disabled = new(false, false, null, null, null, null, false, []);
+
+    private readonly AdvisoryCacheFile _file;
+    private readonly AdvisoryFeeds _feeds;
+    private readonly TimeProvider _time;
+    private readonly object _sync = new();
+    private readonly SemaphoreSlim _refreshGate = new(1, 1);
+    private AdvisoryCache _state;
+    private AdvisorySnapshot _snapshot;
+    private ImmutableArray<DeviceFirmware> _devices = [];
+    private bool _hasInventory;
+    private bool _inventoryComplete;
+    private bool _disposed;
+    private CancellationTokenSource? _refresh;
+
+    public AdvisoryRefreshService(string accountId, string connectionId)
+        : this(AppPaths.DataDirectory, accountId, connectionId)
+    {
+    }
+
+    public AdvisoryRefreshService(string dataDirectory, string accountId, string connectionId)
+        : this(dataDirectory, accountId, connectionId, AdvisoryFeeds.Public, TimeProvider.System)
+    {
+    }
+
+    internal AdvisoryRefreshService(
+        string dataDirectory, string accountId, string connectionId, AdvisoryFeeds feeds, TimeProvider time)
+    {
+        _file = new AdvisoryCacheFile(dataDirectory, accountId, connectionId);
+        _feeds = feeds;
+        _time = time;
+        _state = _file.Load();
+        _snapshot = BuildSnapshot();
+    }
+
+    public AdvisorySnapshot Snapshot => Volatile.Read(ref _snapshot);
+
+    public void EnableAfterDisclosure()
+    {
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!_state.Enabled)
+            {
+                Save(_state with { Enabled = true });
+                PublishSnapshot();
+            }
+        }
+    }
+
+    public void Disable()
+    {
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            Reset();
+            _file.Clear();
+        }
+    }
+
+    public void SignOut()
+    {
+        lock (_sync)
+        {
+            _disposed = true;
+            Reset();
+            _file.ClearAccount();
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (_sync)
+        {
+            _disposed = true;
+            Reset();
+        }
+    }
+
+    public void UpdateVisibleDevices(IEnumerable<Device> devices, bool isComplete)
+    {
+        var visible = FirmwareMapping.VisibleDevices(devices);
+        lock (_sync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (!_state.Enabled || (_hasInventory && _inventoryComplete == isComplete && _devices.SequenceEqual(visible)))
+            {
+                return;
+            }
+
+            CancelRefresh();
+            _devices = visible;
+            _hasInventory = true;
+            _inventoryComplete = isComplete;
+            PublishSnapshot();
+        }
+    }
+
+    /// <summary>Call from the active connection's inventory poll. Manual retries bypass the daily limit.</summary>
+    public async Task<ImmutableArray<AdvisoryKey>> RefreshAsync(
+        bool manual = false, CancellationToken cancellationToken = default)
+    {
+        await _refreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await RefreshVisibleAsync(manual, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _refreshGate.Release();
+        }
+    }
+
+    private async Task<ImmutableArray<AdvisoryKey>> RefreshVisibleAsync(bool manual, CancellationToken cancellationToken)
+    {
+        CancellationTokenSource operation;
+        AdvisoryQuery[] queries;
+        lock (_sync)
+        {
+            if (_disposed || !_state.Enabled || !_hasInventory)
+            {
+                return [];
+            }
+
+            queries = _devices.Select(FirmwareMapping.Map)
+                .Select(mapping => mapping.Firmware?.Query).OfType<AdvisoryQuery>()
+                .Distinct().ToArray();
+            operation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            _refresh = operation;
+        }
+
+        try
+        {
+            foreach (var query in queries)
+            {
+                await RefreshLookupAsync(query, manual, operation).ConfigureAwait(false);
+            }
+            if (queries.Length > 0)
+            {
+                await RefreshKevAsync(manual, operation).ConfigureAwait(false);
+            }
+
+            lock (_sync)
+            {
+                operation.Token.ThrowIfCancellationRequested();
+                return CommitBaseline();
+            }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return [];
+        }
+        finally
+        {
+            lock (_sync)
+            {
+                if (ReferenceEquals(_refresh, operation))
+                {
+                    _refresh = null;
+                    PublishSnapshot();
+                }
+
+                operation.Dispose();
+            }
+        }
+    }
+
+    private async Task RefreshLookupAsync(AdvisoryQuery query, bool manual, CancellationTokenSource operation)
+    {
+        AdvisoryLookupCache lookup;
+        lock (_sync)
+        {
+            operation.Token.ThrowIfCancellationRequested();
+            var now = _time.GetUtcNow();
+            var cached = _state.Lookups.FirstOrDefault(entry => entry.Query == query);
+            if (!manual && !IsDue(cached?.LastAttempt, now))
+            {
+                return;
+            }
+
+            var canResume = cached?.PendingSince is { } since && now >= since && now - since < ResumeWindow;
+            lookup = new AdvisoryLookupCache(query, now, cached?.LastComplete,
+                canResume ? cached!.Pending : NvdLookup.Empty, canResume ? cached!.PendingSince : now, false);
+            SaveLookup(lookup);
+        }
+
+        var result = await _feeds.LookupAsync(query, lookup.Pending, progress =>
+        {
+            lock (_sync)
+            {
+                operation.Token.ThrowIfCancellationRequested();
+                SaveLookup(lookup with { Pending = progress });
+            }
+        }, operation.Token).ConfigureAwait(false);
+
+        if (result.IsComplete)
+        {
+            lock (_sync)
+            {
+                operation.Token.ThrowIfCancellationRequested();
+                SaveLookup(lookup with
+                {
+                    LatestComplete = true,
+                    Pending = NvdLookup.Empty,
+                    PendingSince = null,
+                    LastComplete = new CachedAdvisories(_time.GetUtcNow(), result.Advisories),
+                });
+            }
+        }
+    }
+
+    private async Task RefreshKevAsync(bool manual, CancellationTokenSource operation)
+    {
+        lock (_sync)
+        {
+            operation.Token.ThrowIfCancellationRequested();
+            var now = _time.GetUtcNow();
+            if (!manual && !IsDue(_state.KevLastAttempt, now))
+            {
+                return;
+            }
+
+            Save(_state with { LastAttempt = now, KevLastAttempt = now, LatestKevComplete = false });
+        }
+
+        var catalogue = await _feeds.GetKevAsync(operation.Token).ConfigureAwait(false);
+        lock (_sync)
+        {
+            operation.Token.ThrowIfCancellationRequested();
+            if (catalogue is not null && (_state.Kev is null || catalogue.Published >= _state.Kev.Published))
+            {
+                Save(_state with { Kev = catalogue, LatestKevComplete = true });
+            }
+        }
+    }
+
+    private ImmutableArray<AdvisoryKey> CommitBaseline()
+    {
+        var snapshot = BuildSnapshot();
+        if (!_inventoryComplete || snapshot.Devices.Any(d =>
+                (d.SourceRetrievedAt is not null && !d.IsCurrent) || d.Status == DeviceAdvisoryStatus.DataUnavailable))
+        {
+            return [];
+        }
+
+        var matches = snapshot.Devices.SelectMany(d => d.Advisories
+            .Where(a => a.Applicability == AdvisoryApplicability.PotentialMatch)
+            .Select(a => new AdvisoryKey(d.DeviceId, a.CveId)));
+        var seen = _state.Seen ?? ImmutableHashSet<AdvisoryKey>.Empty;
+        var updated = seen.Union(matches);
+        ImmutableArray<AdvisoryKey> additions = _state.Seen is null ? [] :
+            [.. updated.Except(seen).OrderBy(key => key.DeviceId).ThenBy(key => key.CveId, StringComparer.Ordinal)];
+        var lastSuccess = snapshot.Devices.Any(d => d.SourceRetrievedAt is not null) && _state.LatestKevComplete
+            ? _state.LastAttempt
+            : _state.LastSuccess;
+        if (_state.Seen is null || additions.Length > 0 || lastSuccess > _state.LastSuccess ||
+            (lastSuccess is not null && _state.LastSuccess is null))
+        {
+            Save(_state with { Seen = updated, LastSuccess = lastSuccess });
+        }
+
+        return additions;
+    }
+
+    private AdvisorySnapshot BuildSnapshot()
+    {
+        if (!_state.Enabled)
+        {
+            return Disabled;
+        }
+
+        var lookups = _state.Lookups.ToDictionary(entry => entry.Query);
+        ImmutableArray<DeviceAdvisoryResult> devices = [.. _devices.Select(device => BuildDeviceResult(device, lookups))];
+        var partial = !_inventoryComplete || devices.Any(d => !d.IsCurrent ||
+            d.Status == DeviceAdvisoryStatus.Unresolved ||
+            d.Advisories.Any(a => a.Applicability == AdvisoryApplicability.Unresolved)) ||
+            (devices.Any(d => d.SourceRetrievedAt is not null) && !_state.LatestKevComplete);
+        return new AdvisorySnapshot(true, partial, _state.LastAttempt, _state.LastSuccess,
+            _state.Kev?.Published, _state.Kev?.RetrievedAt, _state.LatestKevComplete, devices);
+    }
+
+    private DeviceAdvisoryResult BuildDeviceResult(
+        DeviceFirmware device, Dictionary<AdvisoryQuery, AdvisoryLookupCache> lookups)
+    {
+        var (firmware, status) = FirmwareMapping.Map(device);
+        if (firmware is null)
+        {
+            return new DeviceAdvisoryResult(device.DeviceId, status, null, false, []);
+        }
+
+        var source = lookups.GetValueOrDefault(firmware.Query);
+        if (source?.LastComplete is not { } complete)
+        {
+            return new DeviceAdvisoryResult(device.DeviceId, DeviceAdvisoryStatus.DataUnavailable, null, false, []);
+        }
+
+        var advisories = complete.Advisories
+            .Select(advisory => AdvisoryMatcher.Match(firmware, advisory, _state.Kev))
+            .OfType<DeviceAdvisory>()
+            .OrderBy(a => a.CveId, StringComparer.Ordinal)
+            .ToImmutableArray();
+        status = advisories.Any(a => a.Applicability == AdvisoryApplicability.PotentialMatch)
+            ? DeviceAdvisoryStatus.PotentialMatches
+            : advisories.Length > 0 ? DeviceAdvisoryStatus.Unresolved : DeviceAdvisoryStatus.NoKnownMatches;
+        return new DeviceAdvisoryResult(device.DeviceId, status,
+            complete.RetrievedAt, source.LatestComplete, advisories);
+    }
+
+    private static bool IsDue(DateTimeOffset? lastAttempt, DateTimeOffset now) =>
+        lastAttempt is null || now - lastAttempt >= RefreshInterval || now < lastAttempt;
+
+    private void SaveLookup(AdvisoryLookupCache lookup)
+    {
+        var entries = _state.Lookups;
+        var previous = entries.FirstOrDefault(entry => entry.Query == lookup.Query);
+        Save(_state with
+        {
+            Lookups = previous is null ? entries.Add(lookup) : entries.Replace(previous, lookup),
+            LastAttempt = lookup.LastAttempt,
+        });
+    }
+
+    private void Save(AdvisoryCache state)
+    {
+        _file.Save(state);
+        _state = state;
+    }
+
+    private void PublishSnapshot() => Volatile.Write(ref _snapshot, BuildSnapshot());
+
+    private void CancelRefresh()
+    {
+        _refresh?.Cancel();
+        _refresh = null;
+    }
+
+    private void Reset()
+    {
+        CancelRefresh();
+        _state = AdvisoryCache.Empty;
+        _devices = [];
+        _hasInventory = false;
+        _inventoryComplete = false;
+        PublishSnapshot();
+    }
+}
