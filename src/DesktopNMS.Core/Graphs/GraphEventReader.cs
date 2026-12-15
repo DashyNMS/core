@@ -28,6 +28,10 @@ namespace DesktopNMS.Core.Graphs;
 /// Only the caller's own cancellation is thrown; every other failure is a
 /// source's result. Raised on the calling thread, like the rest of Core.
 /// </para>
+/// <para>
+/// Unimus's device list is reused for a minute, so build a new reader when
+/// the connection or an integration's settings change.
+/// </para>
 /// </remarks>
 public sealed class GraphEventReader
 {
