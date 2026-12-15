@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using DesktopNMS.Core.Alerting;
 using DesktopNMS.Core.Api;
@@ -91,7 +93,8 @@ public sealed class GraphEventReader
         return new GraphEventBatch(request,
         [
             FromLog(GraphEventSource.EventLog, request, events.Result, read => read.Items.Select(ToEvent).OfType<GraphEvent>()),
-            FromLog(GraphEventSource.AlertLog, request, alerts.Result, read => AlertEvents(read.Items, ruleById, request)),
+            // A fault's history is only known whole when the log ran out before it did.
+            FromLog(GraphEventSource.AlertLog, request, alerts.Result, read => AlertEvents(read.Items, read.CoveredSince == DateTime.MinValue, ruleById, request)),
             outages.Result.Error is { } error
                 ? GraphEventSourceResult.Empty(GraphEventSource.Outages, StateOf(error), error)
                 : new GraphEventSourceResult(GraphEventSource.Outages, GraphEventSourceState.Complete, OutageEvents(outages.Result.Value!, request)),
@@ -126,6 +129,12 @@ public sealed class GraphEventReader
                 ? await _client.Ports.ListIpAddressesAsync(request.Device.DeviceId, cancellationToken).ConfigureAwait(false)
                 : null;
             var addresses = GraylogQuery.DeviceAddresses(request.Device, resolvedHostname: null, interfaces);
+            if (addresses.Count == 0)
+            {
+                // With nothing to match, the query would be every device's messages.
+                return GraphEventSourceResult.Empty(GraphEventSource.Graylog, GraphEventSourceState.DeviceNotFound);
+            }
+
             var level = _options.GraylogMaxLevel is >= 0 and < 7 ? _options.GraylogMaxLevel : null;
             var query = GraylogQuery.WithMaxLevel(GraylogQuery.BuildSimpleQuery(null, _options.GraylogQueryField, addresses), level);
 
@@ -134,7 +143,7 @@ public sealed class GraphEventReader
                 pageSize: Math.Max(0, _options.GraylogMessages), cancellationToken: cancellationToken).ConfigureAwait(false);
 
             var events = found.Messages
-                .Select((m, i) => GraylogEvent(m, i))
+                .Select(GraylogEvent)
                 .OfType<GraphEvent>()
                 .ToList();
             var complete = found.IsComplete && events.Count == found.Messages.Count;
@@ -172,17 +181,21 @@ public sealed class GraphEventReader
                     match.IsAmbiguous ? GraphEventSourceState.AmbiguousDevice : GraphEventSourceState.DeviceNotFound);
             }
 
-            var backups = new List<UnimusBackup>();
+            // Unimus's backup list carries each version's content; only the ID and
+            // start are kept, so configuration goes no further than this loop.
+            var backups = new List<(int Id, DateTime Since)>();
             var ids = new HashSet<int>();
+            var readBefore = false;
             var complete = false;
             for (var page = 0; page < MaxBackupPages && !complete; page++)
             {
                 var read = await unimus.GetBackupsAsync(device.Id, page, BackupPageSize, cancellationToken).ConfigureAwait(false);
                 var added = read.Backups.Where(b => ids.Add(b.Id)).ToList();
-                backups.AddRange(added);
+                backups.AddRange(added.Where(b => b.ValidSinceUtc is not null).Select(b => (b.Id, b.ValidSinceUtc!.Value)));
 
                 // One version from before the window, so the first one in it has something it replaced.
-                complete = backups.Any(b => b.ValidSinceUtc is { } began && began < request.StartUtc)
+                readBefore |= added.Any(b => b.ValidSinceUtc is { } began && began < request.StartUtc);
+                complete = readBefore
                     || read.Backups.Count < BackupPageSize
                     || (read.TotalPages > 0 && page + 1 >= read.TotalPages);
                 if (added.Count == 0)
@@ -191,11 +204,11 @@ public sealed class GraphEventReader
                 }
             }
 
-            var newestFirst = backups.Where(b => b.ValidSinceUtc is not null).OrderByDescending(b => b.ValidSince).ToList();
+            var newestFirst = backups.OrderByDescending(b => b.Since).ToList();
             var events = new List<GraphEvent>();
             for (var i = 0; i < newestFirst.Count; i++)
             {
-                var began = newestFirst[i].ValidSinceUtc!.Value;
+                var began = newestFirst[i].Since;
                 if (!request.Contains(began))
                 {
                     continue;
@@ -203,7 +216,7 @@ public sealed class GraphEventReader
 
                 // Unimus starts a version only when the configuration differs, so one
                 // after a known version is a change; the oldest known is only a backup.
-                var previous = i + 1 < newestFirst.Count ? newestFirst[i + 1] : null;
+                int? previous = i + 1 < newestFirst.Count ? newestFirst[i + 1].Id : null;
                 events.Add(new GraphEvent
                 {
                     Id = "unimus:" + newestFirst[i].Id.ToString(CultureInfo.InvariantCulture),
@@ -212,7 +225,7 @@ public sealed class GraphEventReader
                     Time = began,
                     Severity = GraphEventSeverity.Notice,
                     UnimusBackupId = newestFirst[i].Id,
-                    PreviousUnimusBackupId = previous?.Id,
+                    PreviousUnimusBackupId = previous,
                 });
             }
 
@@ -339,9 +352,9 @@ public sealed class GraphEventReader
         return id > 0 ? id : null;
     }
 
-    private IEnumerable<GraphEvent> AlertEvents(IReadOnlyList<AlertLogEntry> entries, Dictionary<int, AlertRule> rules, GraphEventRequest request)
+    private IEnumerable<GraphEvent> AlertEvents(IReadOnlyList<AlertLogEntry> entries, bool earlierFaultsKnown, Dictionary<int, AlertRule> rules, GraphEventRequest request)
     {
-        var changes = AlertLogChanges.Describe(entries);
+        var changes = AlertLogChanges.Describe(entries, earlierFaultsKnown);
         foreach (var entry in entries)
         {
             if (_logs.ToUtc(entry.TimeLogged) is not { } at || !request.Contains(at) || !changes.TryGetValue(entry, out var change))
@@ -361,7 +374,7 @@ public sealed class GraphEventReader
                     _ => GraphEventCategory.Alert,
                 },
                 Time = at,
-                Severity = change is AlertLogChange.Recovered ? GraphEventSeverity.Ok : RuleSeverity(rule?.SeverityText),
+                Severity = change is AlertLogChange.Recovered or AlertLogChange.FaultCleared ? GraphEventSeverity.Ok : RuleSeverity(rule?.SeverityText),
                 RuleId = entry.RuleId,
                 RuleName = string.IsNullOrWhiteSpace(rule?.Name) ? null : rule.Name,
                 AlertChange = change,
@@ -422,7 +435,7 @@ public sealed class GraphEventReader
         return events;
     }
 
-    private GraphEvent? GraylogEvent(GraylogMessage message, int index)
+    private static GraphEvent? GraylogEvent(GraylogMessage message)
     {
         if (message.Timestamp is not { } at)
         {
@@ -432,8 +445,9 @@ public sealed class GraphEventReader
         var time = at.UtcDateTime;
         return new GraphEvent
         {
-            // A message without an ID (an unusual input) gets one from its time and place in the read.
-            Id = "graylog:" + (message.Id ?? string.Create(CultureInfo.InvariantCulture, $"{time.Ticks}-{index}")),
+            // A message without an ID (an unusual input) gets one from what it says, so it
+            // stays the same however many messages arrive after it.
+            Id = "graylog:" + (message.Id ?? FallbackId(message, time)),
             Source = GraphEventSource.Graylog,
             Category = GraphEventCategory.Log,
             Time = time,
@@ -447,6 +461,12 @@ public sealed class GraphEventReader
             },
             Message = message.Text,
         };
+    }
+
+    private static string FallbackId(GraylogMessage message, DateTime time)
+    {
+        var text = string.Join('\n', time.Ticks.ToString(CultureInfo.InvariantCulture), message.Source, message.Text);
+        return "~" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..16];
     }
 
     private bool InWindow(DateTime? serverTime, GraphEventRequest request)
@@ -463,6 +483,10 @@ public sealed class GraphEventReader
     private static bool IsSourceFailure(Exception error, CancellationToken cancellationToken) => error switch
     {
         LibreNmsApiException or GraylogApiException or UnimusApiException => true,
+
+        // A server answering with something other than its JSON (an HTML error
+        // page with status 200) is that source's failure, not ours.
+        JsonException => true,
         OperationCanceledException => !cancellationToken.IsCancellationRequested,
         _ => false,
     };

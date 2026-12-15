@@ -174,9 +174,11 @@ public sealed class LogWindowReader
                 return new LogWindowRead<T>(items, DateTime.MinValue);
             }
 
-            if (oldest <= startUtc || depth >= MaxDepth)
+            // Entries at the oldest second may run past the page, so a full page
+            // covers only from the next one: a start on that second needs more.
+            if (oldest < startUtc || depth >= MaxDepth)
             {
-                return new LogWindowRead<T>(items, oldest);
+                return new LogWindowRead<T>(items, oldest == DateTime.MaxValue ? oldest : oldest.AddSeconds(1));
             }
 
             depth = Math.Min(depth * 5, MaxDepth);
@@ -213,7 +215,14 @@ public sealed class LogWindowReader
         var read = upTo is null
             ? null
             : await PagesAsync(newest, upTo, idOf, timeOf, pageSize, startUtc, endUtc, start, keep, cancellationToken).ConfigureAwait(false);
-        return read ?? await ReadNewestAsync(newest, e => ToUtc(timeOf(e)), startUtc).ConfigureAwait(false);
+        if (read is not null)
+        {
+            return read;
+        }
+
+        // Coverage comes from every entry read; only the ones worth keeping are returned.
+        var all = await ReadNewestAsync(newest, e => ToUtc(timeOf(e)), startUtc).ConfigureAwait(false);
+        return keep is null ? all : all with { Items = all.Items.Where(keep).ToList() };
     }
 
     /// <summary>Null when the server ignores the time it's given.</summary>

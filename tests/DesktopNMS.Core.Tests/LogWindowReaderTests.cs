@@ -265,6 +265,52 @@ public sealed class LogWindowReaderTests
         Assert.False(changes.ContainsKey(rows[9]));
     }
 
+    [Fact]
+    public void Faults_never_start_or_end_an_alert_when_earlier_ones_are_unknown()
+    {
+        // Fault 10 may have opened before these rows; 11 opening and clearing proves nothing about the alert.
+        var rows = new[]
+        {
+            new AlertLogEntry { Id = 1, DeviceId = 1, RuleId = 7, StateValue = 1, FaultId = 11, TimeLogged = Now.AddMinutes(1) },
+            new AlertLogEntry { Id = 2, DeviceId = 1, RuleId = 7, StateValue = 0, FaultId = 11, TimeLogged = Now.AddMinutes(2) },
+            new AlertLogEntry { Id = 3, DeviceId = 1, RuleId = 8, StateValue = 0, TimeLogged = Now.AddMinutes(3) },
+        };
+
+        var changes = AlertLogChanges.Describe(rows, earlierFaultsKnown: false);
+
+        Assert.Equal([AlertLogChange.FaultAdded, AlertLogChange.FaultCleared, AlertLogChange.Recovered], rows.Select(r => changes[r]));
+    }
+
+    [Fact]
+    public async Task A_full_page_ending_on_the_windows_first_second_reads_on()
+    {
+        // 250 entries on the window's first second, more before it: a page of 200 can't hold them all.
+        var start = Now.AddHours(-1);
+        var log = new BusyLog(Enumerable.Range(0, 250).Select(_ => (start, "interface"))
+            .Concat(Enumerable.Range(1, 10).Select(i => (start.AddMinutes(-i), "interface"))))
+        { CanReadUpTo = false };
+
+        var read = await Read(log, start, Now, e => Utc(e) >= start);
+
+        Assert.True(read.Covers(start));
+        Assert.Equal(250, read.Items.Count);
+        Assert.Equal([200, 1000], log.Asked);
+    }
+
+    [Fact]
+    public async Task A_log_read_from_the_newest_keeps_only_what_was_asked_for()
+    {
+        var log = BusyLog.Every(TimeSpan.FromMinutes(1), TimeSpan.FromDays(1), _ => "interface");
+        log.CanReadUpTo = false;
+        var start = Now.AddHours(-2);
+        var end = Now.AddHours(-1);
+
+        var read = await Read(log, start, end, e => Within(Utc(e), start, end));
+
+        Assert.Equal(61, read.Items.Count);
+        Assert.True(read.Covers(start));
+    }
+
     private static DateTime Utc(EventLogEntry e) => DateTime.SpecifyKind(e.Timestamp!.Value, DateTimeKind.Utc);
 
     /// <summary>The UTC time the local clocks last went back before <paramref name="before"/>, within a year.</summary>

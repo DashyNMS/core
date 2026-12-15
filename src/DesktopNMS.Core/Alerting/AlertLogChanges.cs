@@ -38,7 +38,14 @@ public static class AlertLogChanges
     /// clears among them reads as <see cref="AlertLogChange.FaultCleared"/>, not
     /// <see cref="AlertLogChange.Recovered"/>: the alert may still have other faults.
     /// </remarks>
-    public static IReadOnlyDictionary<AlertLogEntry, AlertLogChange> Describe(IEnumerable<AlertLogEntry> entries)
+    /// <param name="earlierFaultsKnown">
+    /// Whether the rows go back far enough that no fault opened before them.
+    /// When false, a fault opening or clearing is never taken to start or end
+    /// its alert - a fault opened earlier may still be open - so it reads as
+    /// <see cref="AlertLogChange.FaultAdded"/> or <see cref="AlertLogChange.FaultCleared"/>.
+    /// Rows without a fault (legacy alerts) say what they mean either way.
+    /// </param>
+    public static IReadOnlyDictionary<AlertLogEntry, AlertLogChange> Describe(IEnumerable<AlertLogEntry> entries, bool earlierFaultsKnown = true)
     {
         ArgumentNullException.ThrowIfNull(entries);
 
@@ -48,14 +55,14 @@ public static class AlertLogChanges
             var open = new HashSet<int>();
             foreach (var entry in rule.OrderBy(e => e.TimeLogged).ThenBy(e => e.Id))
             {
-                changes[entry] = ChangeOf(entry, open);
+                changes[entry] = ChangeOf(entry, open, earlierFaultsKnown);
             }
         }
 
         return changes;
     }
 
-    private static AlertLogChange ChangeOf(AlertLogEntry entry, HashSet<int> open)
+    private static AlertLogChange ChangeOf(AlertLogEntry entry, HashSet<int> open, bool earlierFaultsKnown)
     {
         if (entry.FaultId is { } fault)
         {
@@ -64,11 +71,11 @@ public static class AlertLogChanges
                 case (int)AlertState.Active:
                     var first = open.Count == 0;
                     open.Add(fault);
-                    return first ? AlertLogChange.Raised : AlertLogChange.FaultAdded;
+                    return first && earlierFaultsKnown ? AlertLogChange.Raised : AlertLogChange.FaultAdded;
 
                 case (int)AlertState.Recovered:
                     // Only a fault seen opening, clearing the last one, is known to end the alert.
-                    return open.Remove(fault) && open.Count == 0 ? AlertLogChange.Recovered : AlertLogChange.FaultCleared;
+                    return open.Remove(fault) && open.Count == 0 && earlierFaultsKnown ? AlertLogChange.Recovered : AlertLogChange.FaultCleared;
             }
         }
 

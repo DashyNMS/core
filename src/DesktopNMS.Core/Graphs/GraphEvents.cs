@@ -73,7 +73,9 @@ public sealed record GraphEvent
 {
     /// <summary>
     /// Stable across reads of the same source: "eventlog:123", "alertlog:45",
-    /// "outage:1760000000:down", "graylog:&lt;message id&gt;" or "unimus:67".
+    /// "outage:1760000000:down", "graylog:&lt;message id&gt;" or "unimus:67". A
+    /// Graylog message without an ID gets "graylog:~" and a hash of its time,
+    /// source and text, so identical messages in the same second share one.
     /// </summary>
     public required string Id { get; init; }
 
@@ -141,7 +143,7 @@ public enum GraphEventSourceState
     /// <summary>The app turned this source off (<see cref="GraphEventOptions.IncludeConfigChanges"/>).</summary>
     TurnedOff,
 
-    /// <summary>Unimus has no device matching this one.</summary>
+    /// <summary>The integration can't identify this device: Unimus has no device matching it, or there is no name or address to search Graylog for.</summary>
     DeviceNotFound,
 
     /// <summary>Several Unimus devices match this one, so none is used.</summary>
@@ -196,7 +198,12 @@ public sealed record GraphEventSourceResult(GraphEventSource Source, GraphEventS
 }
 
 /// <summary>The device and UTC window to read events for.</summary>
-/// <remarks>Results carry their request, so an app that has moved to another device, window or connection can recognise a late reply and drop it.</remarks>
+/// <remarks>
+/// Results carry their request, so an app that has moved to another device or
+/// window can recognise a late reply and drop it. A reader serves one
+/// connection, and a request names a device only by its ID there, so on
+/// switching connection cancel the old reads and drop their batches.
+/// </remarks>
 public sealed record GraphEventRequest
 {
     public GraphEventRequest(Device device, DateTime startUtc, DateTime endUtc)

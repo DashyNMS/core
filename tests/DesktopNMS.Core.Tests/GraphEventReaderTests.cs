@@ -109,6 +109,7 @@ public sealed class GraphEventReaderTests
 
         var batch = await Reader(new GraphEventOptions { ServerTimestampsAreUtc = false }).ReadLibreNmsAsync(Request());
 
+        Assert.Equal(["alertlog:2", "eventlog:1"], batch.Events.Select(e => e.Id));
         Assert.All(batch.Events, e => Assert.Equal(Now.AddHours(-1), e.Time));
     }
 
@@ -191,6 +192,44 @@ public sealed class GraphEventReaderTests
         Assert.Equal(40, graylog.Total);
         Assert.Equal(10, graylog.Events.Count);
         Assert.Contains(graylog.Events, e => e.Id == "graylog:m-0");
+    }
+
+    [Fact]
+    public async Task Graylog_is_not_searched_for_a_device_with_no_name_or_address()
+    {
+        _graylog.Messages.Add(Message("anyone", Now.AddMinutes(-1), 6));
+
+        var batch = await Reader().ReadGraylogAsync(new GraphEventRequest(new Device { DeviceId = 9 }, Start, Now));
+
+        Assert.Equal(GraphEventSourceState.DeviceNotFound, Source(batch, GraphEventSource.Graylog).State);
+        Assert.Empty(_graylog.Queries);
+    }
+
+    [Fact]
+    public async Task A_Graylog_message_without_an_id_keeps_its_id_as_newer_ones_arrive()
+    {
+        var unnamed = Message("x", Now.AddMinutes(-30), 6);
+        ((Dictionary<string, JsonElement>)unnamed.Message.Fields).Remove("_id");
+        _graylog.Messages.Add(unnamed);
+
+        var before = (await Reader().ReadGraylogAsync(Request())).Events.Single().Id;
+        _graylog.Messages.Add(Message("newer", Now.AddMinutes(-1), 6));
+        var after = (await Reader().ReadGraylogAsync(Request())).Events.Single(e => e.Id != "graylog:newer").Id;
+
+        Assert.StartsWith("graylog:~", before, StringComparison.Ordinal);
+        Assert.Equal(before, after);
+    }
+
+    [Fact]
+    public async Task A_Unimus_answer_that_is_not_json_costs_only_Unimus()
+    {
+        _logs.Events.Add(Event(1, Now.AddHours(-1), "reboot", 4, "rebooted"));
+        _unimus.Fail = new JsonException("'<' is an invalid start of a value.");
+
+        var batch = await Reader().ReadAsync(Request());
+
+        Assert.Equal(GraphEventSourceState.Failed, Source(batch, GraphEventSource.Unimus).State);
+        Assert.Contains(batch.Events, e => e.Id == "eventlog:1");
     }
 
     [Fact]
