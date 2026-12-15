@@ -87,9 +87,10 @@ public static partial class GraphSvgStyle
     private static readonly (byte R, byte G, byte B) Frame = (0x5E, 0x5E, 0x5E);
     private static readonly (byte R, byte G, byte B) Axis = (0x1F, 0x1F, 0x1F);
 
-    // LibreNMS 26.12's preceding-period lines (GraphTheme::previous): above the axis, then below it.
-    // Light style first, as the API draws; the dark style's in case a server ever sends it.
-    private static readonly (byte R, byte G, byte B)[] PreviousPeriod = [(0x33, 0x33, 0x00), (0x00, 0x00, 0x99), (0xC8, 0xC8, 0x70), (0x7A, 0x7A, 0xFF)];
+    // LibreNMS 26.12's preceding-period lines (GraphTheme::previous), in the light style the API
+    // draws and the dark one in case a server ever sends it: above the axis (In), and below it (Out).
+    private static readonly (byte R, byte G, byte B)[] PreviousAbove = [(0x33, 0x33, 0x00), (0xC8, 0xC8, 0x70)];
+    private static readonly (byte R, byte G, byte B)[] PreviousBelow = [(0x00, 0x00, 0x99), (0x7A, 0x7A, 0xFF)];
 
     /// <summary>The restyled SVG; anything that isn't an rrdtool SVG comes back unchanged.</summary>
     public static string Apply(string svg, GraphPalette palette) => Restyle(svg, palette).Svg;
@@ -116,7 +117,7 @@ public static partial class GraphSvgStyle
     /// <paramref name="comparison"/> is true - only for an image whose
     /// <c>GraphImage.ComparedWith</c> is set, since older graphs use the same
     /// colours for ordinary series. Each preceding-period series takes the
-    /// colour of the series it repeats, in order (In, then Out), drawn dashed
+    /// colour of the series it repeats (In above the axis, Out below), drawn dashed
     /// and lighter, and is listed in <see cref="StyledGraph.ComparisonSeries"/>.
     /// </summary>
     public static StyledGraph Restyle(string svg, GraphPalette palette, IReadOnlySet<int>? hidden, bool cropLegend, bool comparison)
@@ -154,20 +155,19 @@ public static partial class GraphSvgStyle
             ? swatches
             : Enumerable.Range(0, families.Count).Select(i => paths.First(p => p.Series == i).Colour!.Value).ToList();
         var compared = comparison
-            ? Enumerable.Range(0, drawn.Count).Where(i => PreviousPeriod.Contains(drawn[i])).ToHashSet()
+            ? Enumerable.Range(0, drawn.Count).Where(i => PreviousAbove.Contains(drawn[i]) || PreviousBelow.Contains(drawn[i])).ToHashSet()
             : new HashSet<int>();
-        if (compared.Count == drawn.Count)
-        {
-            compared.Clear();
-        }
 
-        // The n-th preceding-period series repeats the n-th other one, as LibreNMS draws them.
+        // A preceding-period line repeats the series on its side of the axis: In above, Out below,
+        // in their usual colours when the window itself has no data to draw.
         var own = AssignColours(families.Where((_, i) => !compared.Contains(i)).ToList(), palette);
         var colours = new List<string>(families.Count);
-        int ownSeries = 0, repeated = 0;
+        var ownSeries = 0;
         for (var i = 0; i < families.Count; i++)
         {
-            colours.Add(!compared.Contains(i) ? own[ownSeries++] : repeated < own.Count ? own[repeated++] : palette.Text);
+            colours.Add(!compared.Contains(i) ? own[ownSeries++]
+                : PreviousAbove.Contains(drawn[i]) ? (own.Count > 0 ? own[0] : palette.Accent)
+                : own.Count > 1 ? own[1] : palette.Ok);
         }
 
         // A legend's colour square takes the colour of the series it stands for.

@@ -253,6 +253,30 @@ public class GraphSvgStyleTests
     }
 
     [Fact]
+    public void A_preceding_line_repeats_the_series_on_its_side_of_the_axis_when_the_other_is_missing()
+    {
+        // No legend; the preceding period has Out only.
+        var styled = GraphSvgStyle.Restyle(
+            Svg(TrafficLine("37.647059%, 52.941176%, 12.54902%", "M 61 200 L 70 190 "), TrafficLine("37.647059%, 37.647059%, 56.470588%", "M 61 320 L 70 318 "), TrafficLine("0%, 0%, 60%", "M 61 315 L 70 313 ")),
+            Palette, null, cropLegend: false, comparison: true);
+
+        Assert.Equal(new[] { Palette.Accent, Palette.Ok, Palette.Ok }, styled.SeriesColours);
+        Assert.Equal(new HashSet<int> { 2 }, styled.ComparisonSeries);
+    }
+
+    [Fact]
+    public void A_window_without_data_still_draws_its_preceding_period_as_a_comparison()
+    {
+        var styled = GraphSvgStyle.Restyle(
+            Svg(TrafficLine("20%, 20%, 0%", "M 61 205 L 70 195 "), TrafficLine("0%, 0%, 60%", "M 61 315 L 70 313 ")),
+            Palette, null, cropLegend: false, comparison: true);
+
+        Assert.Equal(new[] { Palette.Accent, Palette.Ok }, styled.SeriesColours);
+        Assert.Equal(new HashSet<int> { 0, 1 }, styled.ComparisonSeries);
+        Assert.Contains("stroke-dasharray=\"5 3\"", styled.Svg);
+    }
+
+    [Fact]
     public void Without_a_comparison_the_same_colours_are_ordinary_series()
     {
         // Older traffic graphs draw Out in #000099 too, so only a compared image is read this way.

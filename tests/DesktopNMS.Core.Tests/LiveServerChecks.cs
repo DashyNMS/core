@@ -176,6 +176,12 @@ public class LiveServerChecks
         using var transport = LiveServer.Connect();
         var system = await new SystemApi(transport).GetAsync();
         var devices = await new DevicesApi(transport).ListAsync();
+        if (devices.Count == 0)
+        {
+            Report("No device visible to this account, so no graph to compare.");
+            return;
+        }
+
         var end = DateTimeOffset.TryParse(Environment.GetEnvironmentVariable("DASHYNMS_LIVE_GRAPH_END"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed)
             ? parsed
             : DateTimeOffset.UtcNow;

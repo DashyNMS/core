@@ -48,19 +48,25 @@ public sealed record GraphTimeRange(GraphTimeRangePreset Preset, DateTime? Custo
     /// <summary>
     /// A custom range. A <see cref="DateTimeKind.Local"/> time is converted
     /// with the host's zone; an unspecified one is read as UTC, as before #152.
+    /// Both are cut to whole seconds, as LibreNMS reads them, so the same
+    /// interval is the same cache key however it was made.
     /// </summary>
-    public static GraphTimeRange Custom(DateTime from, DateTime to) => new(GraphTimeRangePreset.Custom, AsUtc(from), AsUtc(to));
+    public static GraphTimeRange Custom(DateTime from, DateTime to)
+        => new(GraphTimeRangePreset.Custom, WholeSeconds(new DateTimeOffset(AsUtc(from))).UtcDateTime, WholeSeconds(new DateTimeOffset(AsUtc(to))).UtcDateTime);
 
     /// <summary>A fixed interval between two instants, held in UTC (#152).</summary>
-    /// <exception cref="ArgumentException"><paramref name="to"/> isn't after <paramref name="from"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="to"/> isn't a whole second or more after <paramref name="from"/>.</exception>
     public static GraphTimeRange Between(DateTimeOffset from, DateTimeOffset to)
     {
-        if (to <= from)
+        // Checked after cutting to whole seconds, so it can't become an empty window.
+        var start = WholeSeconds(from);
+        var end = WholeSeconds(to);
+        if (end <= start)
         {
-            throw new ArgumentException("A graph window must end after it starts.", nameof(to));
+            throw new ArgumentException("A graph window must end at least a second after it starts.", nameof(to));
         }
 
-        return new(GraphTimeRangePreset.Custom, WholeSeconds(from).UtcDateTime, WholeSeconds(to).UtcDateTime);
+        return new(GraphTimeRangePreset.Custom, start.UtcDateTime, end.UtcDateTime);
     }
 
     /// <summary>
@@ -105,7 +111,8 @@ public sealed record GraphTimeRange(GraphTimeRangePreset Preset, DateTime? Custo
         if (Preset == GraphTimeRangePreset.Custom)
         {
             var to = CustomTo is { } customTo ? new DateTimeOffset(AsUtc(customTo)) : end;
-            var from = CustomFrom is { } customFrom ? new DateTimeOffset(AsUtc(customFrom)) : to.AddDays(-1);
+            // A day before now, not before the end, as ToFromParameter sends it.
+            var from = CustomFrom is { } customFrom ? new DateTimeOffset(AsUtc(customFrom)) : end.AddDays(-1);
             return Between(from, to);
         }
 
@@ -136,7 +143,10 @@ public sealed record GraphTimeRange(GraphTimeRangePreset Preset, DateTime? Custo
         var fixedRange = Resolve(now);
         var start = fixedRange.Start!.Value;
         var length = fixedRange.Duration!.Value;
-        return Within(start + length * fraction, start + length * fraction + length, now);
+
+        // In seconds and bounded, so a wild drag can't overflow before Within clamps it.
+        var shift = TimeSpan.FromSeconds(double.IsFinite(fraction) ? Math.Clamp(length.TotalSeconds * fraction, -MaxShift.TotalSeconds, MaxShift.TotalSeconds) : 0);
+        return Within(start + shift, start + shift + length, now);
     }
 
     /// <summary>
@@ -156,7 +166,8 @@ public sealed record GraphTimeRange(GraphTimeRangePreset Preset, DateTime? Custo
         var fixedRange = Resolve(now);
         var length = fixedRange.Duration!.Value;
         var pivot = fixedRange.Start!.Value + length * anchor;
-        var scaled = Clamp(length * factor);
+        // In seconds and bounded first, so a huge factor gives the maximum rather than overflowing.
+        var scaled = Clamp(TimeSpan.FromSeconds(Math.Min(length.TotalSeconds * factor, MaximumDuration.TotalSeconds)));
         return Within(pivot - scaled * anchor, pivot + scaled * (1 - anchor), now);
     }
 
@@ -231,6 +242,9 @@ public sealed record GraphTimeRange(GraphTimeRangePreset Preset, DateTime? Custo
         DateTimeKind.Utc => value,
         _ => DateTime.SpecifyKind(value, DateTimeKind.Utc),
     };
+
+    // Far enough to reach any graph LibreNMS keeps, near enough never to overflow.
+    private static readonly TimeSpan MaxShift = TimeSpan.FromDays(36_525);
 
     // LibreNMS takes whole seconds, so equal requests make equal cache keys.
     private static DateTimeOffset WholeSeconds(DateTimeOffset value) => value.AddTicks(-(value.Ticks % TimeSpan.TicksPerSecond));

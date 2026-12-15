@@ -101,6 +101,19 @@ public class GraphTimeRangeTests
     {
         Assert.Throws<ArgumentException>(() => GraphTimeRange.Between(Utc(3, 1, 0), Utc(3, 1, 0)));
         Assert.Throws<ArgumentException>(() => GraphTimeRange.Between(Utc(3, 2, 0), Utc(3, 1, 0)));
+
+        // Within one second: nothing left once cut to whole seconds.
+        Assert.Throws<ArgumentException>(() => GraphTimeRange.Between(Utc(3, 1, 0).AddMilliseconds(200), Utc(3, 1, 0).AddMilliseconds(800)));
+    }
+
+    [Fact]
+    public void A_custom_range_with_fractions_of_a_second_is_the_same_key_as_its_whole_seconds()
+    {
+        var from = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+        var custom = GraphTimeRange.Custom(from.AddMilliseconds(400), from.AddDays(1).AddMilliseconds(900));
+
+        Assert.Equal(GraphTimeRange.Between(Utc(3, 1, 0), Utc(3, 2, 0)), custom);
+        Assert.Equal(custom, custom.Resolve(Now));
     }
 
     [Theory]
@@ -122,9 +135,12 @@ public class GraphTimeRangeTests
     [Fact]
     public void A_custom_range_missing_an_end_resolves_with_the_same_defaults_as_its_parameters()
     {
-        var resolved = new GraphTimeRange(GraphTimeRangePreset.Custom, CustomTo: new DateTime(2026, 6, 2, 0, 0, 0, DateTimeKind.Utc)).Resolve(Now);
+        // No start: a day before now, as "from" is sent; no end: now.
+        var noStart = new GraphTimeRange(GraphTimeRangePreset.Custom, CustomTo: new DateTime(2026, 12, 15, 8, 0, 0, DateTimeKind.Utc)).Resolve(Now);
+        var noEnd = new GraphTimeRange(GraphTimeRangePreset.Custom, CustomFrom: new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc)).Resolve(Now);
 
-        Assert.Equal(GraphTimeRange.Between(Utc(6, 1, 0), Utc(6, 2, 0)), resolved);
+        Assert.Equal(GraphTimeRange.Between(new DateTimeOffset(2026, 12, 14, 9, 30, 30, TimeSpan.Zero), Utc(12, 15, 8)), noStart);
+        Assert.Equal(GraphTimeRange.Between(Utc(12, 1, 0), new DateTimeOffset(2026, 12, 15, 9, 30, 30, TimeSpan.Zero)), noEnd);
     }
 
     [Fact]
@@ -184,6 +200,12 @@ public class GraphTimeRangeTests
         var latest = GraphTimeRange.LastDay.Zoom(2, 0.5, Now);
         Assert.Equal(GraphTimeRange.LastDay.Resolve(Now).End, latest.End);
         Assert.Equal(TimeSpan.FromDays(2), latest.Duration);
+
+        // Factors and drags too large to multiply safely still give a bounded window.
+        Assert.Equal(GraphTimeRange.MaximumDuration, window.Zoom(1e300, 0.5, Now).Duration);
+        var farAhead = window.Pan(1e300, Now);
+        Assert.Equal(GraphTimeRange.LastHour.Resolve(Now), farAhead);
+        Assert.Equal(TimeSpan.FromHours(1), window.Pan(-1e300, Now).Duration);
 
         Assert.Throws<ArgumentOutOfRangeException>(() => window.Zoom(0, 0.5, Now));
         Assert.Throws<ArgumentOutOfRangeException>(() => window.Zoom(double.NaN, 0.5, Now));
