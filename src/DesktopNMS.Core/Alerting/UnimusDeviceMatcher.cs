@@ -62,4 +62,37 @@ public static class UnimusDeviceMatcher
 
         return null;
     }
+
+    /// <summary>
+    /// Like <see cref="Match"/>, but says when the best candidate names more
+    /// than one Unimus device - the same address in two zones, say - rather
+    /// than picking the first. Anything shown as a fact about the device, such
+    /// as a config change on its graph (core#157), should skip an ambiguous match.
+    /// </summary>
+    public static UnimusMatch MatchUnique(IReadOnlyList<UnimusDevice> unimusDevices, IReadOnlyList<string> candidates)
+    {
+        ArgumentNullException.ThrowIfNull(unimusDevices);
+        ArgumentNullException.ThrowIfNull(candidates);
+
+        foreach (var candidate in candidates)
+        {
+            var matches = unimusDevices
+                .Where(d => string.Equals(d.Address, candidate, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(d.Description, candidate, StringComparison.OrdinalIgnoreCase))
+                .DistinctBy(d => d.Id)
+                .ToList();
+
+            if (matches.Count > 0)
+            {
+                return matches.Count == 1 ? new UnimusMatch(matches[0], false) : new UnimusMatch(null, true);
+            }
+        }
+
+        return new UnimusMatch(null, false);
+    }
 }
+
+/// <summary>The Unimus device a LibreNMS device matched, or why none did.</summary>
+/// <param name="Device">The one device matched; null when none matched or several did.</param>
+/// <param name="IsAmbiguous">The best candidate named several Unimus devices.</param>
+public sealed record UnimusMatch(UnimusDevice? Device, bool IsAmbiguous);

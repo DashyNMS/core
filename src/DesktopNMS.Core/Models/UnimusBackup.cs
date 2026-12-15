@@ -24,7 +24,7 @@ public sealed class UnimusBackup
     [JsonPropertyName("type")]
     public string Type { get; set; } = "TEXT";
 
-    /// <summary>Base64 content, present only when the caller asked for it (see <see cref="Api.IUnimusApi.GetLatestBackupAsync"/> vs the list endpoints, which omit it).</summary>
+    /// <summary>Base64 content, as Unimus returns it from both <see cref="Api.IUnimusApi.GetLatestBackupAsync"/> and the backup list (<see cref="Api.IUnimusApi.GetBackupsAsync"/>).</summary>
     [JsonPropertyName("bytes")]
     public string? Bytes { get; set; }
 
