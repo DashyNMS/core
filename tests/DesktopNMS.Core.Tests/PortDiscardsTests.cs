@@ -157,6 +157,7 @@ public class PortDiscardsTests
         Assert.True(steady.IsReported);
         Assert.False(steady.In.Increased);
         Assert.False(steady.Out.Increased);
+        Assert.Null(await client.Ports.GetDiscardsAsync(int.MaxValue));
     }
 
     /// <summary>An IPortsApi written before #159, like Mobile's connection-bound one.</summary>

@@ -245,16 +245,17 @@ internal sealed partial class DemoFleet
         }
 
         var match = _ports.Where(p => p.Id == id).ToList();
-        if (match.Count == 0)
+
+        // with=statistics adds the port's ports_statistics row, as 26.12 does,
+        // which answers a port that doesn't exist with an empty list (checked live).
+        if (query.TryGetValue("with", out var with) && with == "statistics")
         {
-            return Fail(404, "Port does not exist");
+            return Ok(new Dictionary<string, object?> { ["port"] = match.Select(p => (object)WithStatistics(p)).ToList() });
         }
 
-        // with=statistics adds the port's ports_statistics row, as 26.12 does.
-        var found = query.TryGetValue("with", out var with) && with == "statistics"
-            ? match.Select(p => (object)WithStatistics(p)).ToList()
-            : match.Select(PortJson).ToList();
-        return Ok(new Dictionary<string, object?> { ["port"] = found });
+        return match.Count == 0
+            ? Fail(404, "Port does not exist")
+            : Ok(new Dictionary<string, object?> { ["port"] = match.Select(PortJson).ToList() });
     }
 
     /// <summary>
