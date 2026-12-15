@@ -112,7 +112,7 @@ public sealed class GraphEventReader
         return new GraphEventBatch(request, [await GraylogAsync(request, cancellationToken).ConfigureAwait(false)]);
     }
 
-    /// <summary>Configuration versions Unimus saw begin in the window. Reads backup metadata only, never content.</summary>
+    /// <summary>Configuration versions Unimus saw begin in the window. Unimus's backup list includes each version's content, but only IDs and start times are kept; no event carries configuration.</summary>
     public async Task<GraphEventBatch> ReadUnimusAsync(GraphEventRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);

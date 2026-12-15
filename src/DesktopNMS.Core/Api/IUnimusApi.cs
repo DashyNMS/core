@@ -50,7 +50,7 @@ public interface IUnimusApi
     /// <summary>GET devices/{id}/backups/latest, with content included.</summary>
     Task<UnimusBackup?> GetLatestBackupAsync(int unimusDeviceId, CancellationToken cancellationToken = default);
 
-    /// <summary>GET devices/{id}/backups?page&amp;size. Rows do not include content - see <see cref="GetBackupContentAsync"/>.</summary>
+    /// <summary>GET devices/{id}/backups?page&amp;size. Unimus includes each row's content (<see cref="Models.UnimusBackup.Bytes"/>), which is how <see cref="GetBackupContentAsync"/> finds it.</summary>
     Task<UnimusBackupPage> GetBackupsAsync(int unimusDeviceId, int page = 0, int size = 50, CancellationToken cancellationToken = default);
 
     /// <summary>
