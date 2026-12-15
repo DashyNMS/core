@@ -82,4 +82,34 @@ public interface IGraphsApi
         int height,
         CancellationToken cancellationToken = default,
         bool legend = true);
+
+    /// <summary>
+    /// True when <paramref name="target"/> can draw the preceding period on
+    /// this server (#152), so a view offers the comparison only where it will
+    /// appear. LibreNMS 26.12.0 and later draw it on traffic graphs, checked
+    /// live; anywhere else, or before the server's version is known, it's
+    /// false. An implementation that doesn't compare says false.
+    /// </summary>
+    bool SupportsComparison(GraphTarget target) => false;
+
+    /// <summary>
+    /// Renders <paramref name="request"/> through the route its target uses
+    /// (#152). A <see cref="GraphComparison.PreviousPeriod"/> request that
+    /// <see cref="SupportsComparison"/> allows resolves its range once and
+    /// asks for that fixed interval with <c>previous=yes</c>; otherwise the
+    /// graph renders as it always has, and <see cref="GraphImage.ComparedWith"/>
+    /// is null. A denied graph throws a 403 like the other methods.
+    /// </summary>
+    async Task<GraphImage> GetImageAsync(GraphImageRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var target = request.Target;
+        var svg = target.Kind switch
+        {
+            GraphTargetKind.Port => await GetPortSvgAsync(target.DeviceId, target.IfName!, target.GraphType, request.Range, request.Width, request.Height, cancellationToken, request.Legend).ConfigureAwait(false),
+            GraphTargetKind.Sensor => await GetSensorSvgAsync(target.DeviceId, target.GraphType, target.SensorId!.Value, request.Range, request.Width, request.Height, cancellationToken, request.Legend).ConfigureAwait(false),
+            _ => await GetSvgAsync(target.DeviceId, target.GraphType, request.Range, request.Width, request.Height, cancellationToken, request.Legend).ConfigureAwait(false),
+        };
+        return new GraphImage(request, svg, request.Range, null);
+    }
 }

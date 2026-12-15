@@ -1129,8 +1129,13 @@ internal sealed class LogsApi : ILogsApi
 internal sealed class GraphsApi : IGraphsApi
 {
     private readonly ILibreNmsTransport _transport;
+    private readonly TimeProvider _time;
 
-    public GraphsApi(ILibreNmsTransport transport) => _transport = transport;
+    public GraphsApi(ILibreNmsTransport transport, TimeProvider? time = null)
+    {
+        _transport = transport;
+        _time = time ?? TimeProvider.System;
+    }
 
     public Task<IReadOnlyList<GraphType>> ListAsync(int deviceId, CancellationToken cancellationToken = default)
     {
@@ -1160,7 +1165,7 @@ internal sealed class GraphsApi : IGraphsApi
         return graphs;
     }
 
-    public async Task<string> GetSvgAsync(
+    public Task<string> GetSvgAsync(
         int deviceId,
         string graphName,
         GraphTimeRange range,
@@ -1168,28 +1173,9 @@ internal sealed class GraphsApi : IGraphsApi
         int height,
         CancellationToken cancellationToken = default,
         bool legend = true)
-    {
-        var from = Uri.EscapeDataString(range.ToFromParameter());
-        var url = string.Create(
-            CultureInfo.InvariantCulture,
-            $"devices/{deviceId}/{Uri.EscapeDataString(graphName)}?from={from}&width={width}&height={height}");
+        => RenderAsync(GraphTarget.Device(deviceId, graphName), range, width, height, legend, previous: false, cancellationToken);
 
-        if (range.ToToParameter() is { } to)
-        {
-            url += "&to=" + Uri.EscapeDataString(to);
-        }
-
-        if (!legend)
-        {
-            url += "&legend=no";
-        }
-
-        var svg = await _transport.SendRawAsync(url, cancellationToken).ConfigureAwait(false);
-        GraphImages.ThrowIfDenied(svg);
-        return svg;
-    }
-
-    public async Task<string> GetPortSvgAsync(
+    public Task<string> GetPortSvgAsync(
         int deviceId,
         string ifName,
         string graphType,
@@ -1198,29 +1184,9 @@ internal sealed class GraphsApi : IGraphsApi
         int height,
         CancellationToken cancellationToken = default,
         bool legend = true)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(ifName);
+        => RenderAsync(GraphTarget.Port(deviceId, ifName, graphType), range, width, height, legend, previous: false, cancellationToken);
 
-        var from = Uri.EscapeDataString(range.ToFromParameter());
-        var url = string.Create(
-            CultureInfo.InvariantCulture,
-            $"devices/{deviceId}/ports/{Uri.EscapeDataString(ifName)}/{Uri.EscapeDataString(graphType)}?from={from}&width={width}&height={height}");
-        if (!legend)
-        {
-            url += "&legend=no";
-        }
-
-        if (range.ToToParameter() is { } to)
-        {
-            url += "&to=" + Uri.EscapeDataString(to);
-        }
-
-        var svg = await _transport.SendRawAsync(url, cancellationToken).ConfigureAwait(false);
-        GraphImages.ThrowIfDenied(svg);
-        return svg;
-    }
-
-    public async Task<string> GetSensorSvgAsync(
+    public Task<string> GetSensorSvgAsync(
         int deviceId,
         string graphName,
         int sensorId,
@@ -1229,11 +1195,53 @@ internal sealed class GraphsApi : IGraphsApi
         int height,
         CancellationToken cancellationToken = default,
         bool legend = true)
+        => RenderAsync(GraphTarget.Sensor(deviceId, graphName, sensorId), range, width, height, legend, previous: false, cancellationToken);
+
+    public bool SupportsComparison(GraphTarget target)
     {
+        ArgumentNullException.ThrowIfNull(target);
+        return _transport.Permissions?.ServerVersion is { } version
+            && version >= ComparisonSince
+            && target.Kind != GraphTargetKind.Sensor
+            && ComparedGraphs.Contains(target.GraphType);
+    }
+
+    public async Task<GraphImage> GetImageAsync(GraphImageRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.Comparison != GraphComparison.PreviousPeriod || !SupportsComparison(request.Target))
+        {
+            var plain = await RenderAsync(request.Target, request.Range, request.Width, request.Height, request.Legend, previous: false, cancellationToken).ConfigureAwait(false);
+            return new GraphImage(request, plain, request.Range, null);
+        }
+
+        // Resolved once, so the image and its label name the same seconds.
+        var now = _time.GetUtcNow();
+        var window = request.Range.Resolve(now);
+        var svg = await RenderAsync(request.Target, window, request.Width, request.Height, request.Legend, previous: true, cancellationToken).ConfigureAwait(false);
+        return new GraphImage(request, svg, window, window.Preceding(now));
+    }
+
+    /// <summary>LibreNMS 26.12.0's graph rewrite (librenms#21279, #21381): the first version checked drawing the preceding period.</summary>
+    internal static Version ComparisonSince { get; } = new(26, 12, 0);
+
+    // Traffic graphs draw the preceding period for every series. Others draw it
+    // only for some devices' stacked series, or not at all (checked live on 26.12.0).
+    private static readonly HashSet<string> ComparedGraphs = new(StringComparer.Ordinal) { "device_bits", "port_bits" };
+
+    private async Task<string> RenderAsync(GraphTarget target, GraphTimeRange range, int width, int height, bool legend, bool previous, CancellationToken cancellationToken)
+    {
+        var route = target.Kind switch
+        {
+            // An ifName with a slash ("1/1/5", "Gi0/5") goes as %2F, which LibreNMS decodes (checked live).
+            GraphTargetKind.Port => $"ports/{Uri.EscapeDataString(target.IfName!)}/{Uri.EscapeDataString(target.GraphType)}",
+            GraphTargetKind.Sensor => string.Create(CultureInfo.InvariantCulture, $"graphs/health/{Uri.EscapeDataString(target.GraphType)}/{target.SensorId}"),
+            _ => Uri.EscapeDataString(target.GraphType),
+        };
         var from = Uri.EscapeDataString(range.ToFromParameter());
         var url = string.Create(
             CultureInfo.InvariantCulture,
-            $"devices/{deviceId}/graphs/health/{Uri.EscapeDataString(graphName)}/{sensorId}?from={from}&width={width}&height={height}");
+            $"devices/{target.DeviceId}/{route}?from={from}&width={width}&height={height}");
 
         if (range.ToToParameter() is { } to)
         {
@@ -1243,6 +1251,11 @@ internal sealed class GraphsApi : IGraphsApi
         if (!legend)
         {
             url += "&legend=no";
+        }
+
+        if (previous)
+        {
+            url += "&previous=yes";
         }
 
         var svg = await _transport.SendRawAsync(url, cancellationToken).ConfigureAwait(false);

@@ -212,6 +212,57 @@ public class GraphSvgStyleTests
         Assert.Contains("viewBox=\"0 0 1137 385\"", styled.Svg);
     }
 
+    // LibreNMS 26.12's previous=yes traffic: In #608720 and Out #606090, then Prev In #333300 and Prev Out #000099, each a line and a legend square.
+    private static string ComparedTraffic() => Svg(
+        TrafficLine("37.647059%, 52.941176%, 12.54902%", "M 61 200 L 70 190 "),
+        TrafficLine("37.647059%, 37.647059%, 56.470588%", "M 61 320 L 70 318 "),
+        TrafficLine("20%, 20%, 0%", "M 61 205 L 70 195 "),
+        TrafficLine("0%, 0%, 60%", "M 61 315 L 70 313 "),
+        Swatch("37.647059%, 52.941176%, 12.54902%", 380),
+        Swatch("37.647059%, 37.647059%, 56.470588%", 394),
+        Swatch("20%, 20%, 0%", 408),
+        Swatch("0%, 0%, 60%", 422));
+
+    private static string TrafficLine(string rgb, string d) => $"<path fill=\"none\" stroke-width=\"1.25\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke=\"rgb({rgb})\" stroke-opacity=\"1\" stroke-miterlimit=\"10\" d=\"{d}\"/>";
+
+    private static string Swatch(string rgb, int y) => $"<path fill-rule=\"nonzero\" fill=\"rgb({rgb})\" fill-opacity=\"1\" d=\"M 16 {y} L 16 {y + 8} L 24 {y + 8} L 24 {y} Z M 16 {y} \"/>";
+
+    [Fact]
+    public void A_comparison_repeats_each_series_colour_dashed_and_says_which_series_it_is()
+    {
+        var styled = GraphSvgStyle.Restyle(ComparedTraffic(), Palette, null, cropLegend: false, comparison: true);
+        var lines = styled.Svg.Split('\n');
+
+        Assert.Equal(new[] { Palette.Accent, Palette.Ok, Palette.Accent, Palette.Ok }, styled.SeriesColours);
+        Assert.Equal(new HashSet<int> { 2, 3 }, styled.ComparisonSeries);
+
+        var previousIn = lines.Single(l => l.Contains("M 61 205"));
+        Assert.Contains($"stroke=\"{Palette.Accent}\"", previousIn);
+        Assert.Contains("stroke-dasharray=\"5 3\"", previousIn);
+        Assert.DoesNotContain("stroke-dasharray", lines.Single(l => l.Contains("M 61 200")));
+    }
+
+    [Fact]
+    public void A_comparison_series_can_be_hidden_like_any_other()
+    {
+        var styled = GraphSvgStyle.Restyle(ComparedTraffic(), Palette, new HashSet<int> { 2, 3 }, cropLegend: false, comparison: true);
+
+        Assert.DoesNotContain("M 61 205", styled.Svg);
+        Assert.DoesNotContain("M 61 315", styled.Svg);
+        Assert.Contains("M 61 200", styled.Svg);
+    }
+
+    [Fact]
+    public void Without_a_comparison_the_same_colours_are_ordinary_series()
+    {
+        // Older traffic graphs draw Out in #000099 too, so only a compared image is read this way.
+        var styled = GraphSvgStyle.Restyle(ComparedTraffic(), Palette);
+
+        Assert.Empty(styled.ComparisonSeries);
+        Assert.Equal(4, styled.SeriesColours.Distinct().Count());
+        Assert.DoesNotContain("stroke-dasharray=\"5 3\"", styled.Svg);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("not an svg")]
