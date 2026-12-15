@@ -164,6 +164,45 @@ public class LiveServerChecks
         }
     }
 
+    /// <summary>
+    /// #152: a device's traffic compared with the preceding week. Set
+    /// <c>DASHYNMS_LIVE_GRAPH_END</c> (ISO 8601, UTC) to a time with traffic
+    /// data, then compare the two renders' Prev rows by eye; only sizes and
+    /// versions are printed.
+    /// </summary>
+    [LiveFact]
+    public async Task Traffic_compared_with_the_preceding_week()
+    {
+        using var transport = LiveServer.Connect();
+        var system = await new SystemApi(transport).GetAsync();
+        var devices = await new DevicesApi(transport).ListAsync();
+        if (devices.Count == 0)
+        {
+            Report("No device visible to this account, so no graph to compare.");
+            return;
+        }
+
+        var end = DateTimeOffset.TryParse(Environment.GetEnvironmentVariable("DASHYNMS_LIVE_GRAPH_END"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed)
+            ? parsed
+            : DateTimeOffset.UtcNow;
+        var week = GraphTimeRange.Between(end.AddDays(-7), end);
+        var graphs = new GraphsApi(transport);
+        var target = GraphTarget.Device(devices[0].DeviceId, "device_bits");
+
+        var compared = await graphs.GetImageAsync(new GraphImageRequest(target, week, 600, 200, Comparison: GraphComparison.PreviousPeriod));
+        var plain = await graphs.GetImageAsync(new GraphImageRequest(target, week, 600, 200));
+        var before = await graphs.GetImageAsync(new GraphImageRequest(target, week.Preceding(end), 600, 200));
+
+        Report($"LibreNMS {LibreNmsVersion.Parse(system.LocalVersion)}: comparison {(graphs.SupportsComparison(target) ? "supported" : "not supported")}");
+        Report($"Compared {compared.Svg.Length} bytes, plain {plain.Svg.Length}, preceding week alone {before.Svg.Length}");
+        Assert.Equal(graphs.SupportsComparison(target), compared.ComparedWith is not null);
+        if (compared.ComparedWith is { } previous)
+        {
+            Assert.Equal(week.Preceding(end), previous);
+            Assert.NotEqual(plain.Svg, compared.Svg);
+        }
+    }
+
     private async Task<IReadOnlyList<T>?> TryAsync<T>(string what, Func<Task<IReadOnlyList<T>>> load)
     {
         try

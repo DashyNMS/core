@@ -44,7 +44,15 @@ public sealed record GraphPalette(
 /// ("#CC0000"), one per series in the same order - what
 /// <see cref="GraphSeriesNames.Resolve"/> names them by. Empty without a legend.
 /// </param>
-public sealed record StyledGraph(string Svg, IReadOnlyList<string> SeriesColours, IReadOnlyList<string> LegendColours);
+public sealed record StyledGraph(string Svg, IReadOnlyList<string> SeriesColours, IReadOnlyList<string> LegendColours)
+{
+    /// <summary>
+    /// The indexes of the series that are the preceding period, drawn dashed
+    /// in the colour of the series they repeat (#152). Empty unless the graph
+    /// was restyled as a comparison.
+    /// </summary>
+    public IReadOnlySet<int> ComparisonSeries { get; init; } = new HashSet<int>();
+}
 
 /// <summary>
 /// Restyles a graph SVG as LibreNMS renders it (rrdtool's Cairo output) into
@@ -79,6 +87,11 @@ public static partial class GraphSvgStyle
     private static readonly (byte R, byte G, byte B) Frame = (0x5E, 0x5E, 0x5E);
     private static readonly (byte R, byte G, byte B) Axis = (0x1F, 0x1F, 0x1F);
 
+    // LibreNMS 26.12's preceding-period lines (GraphTheme::previous), in the light style the API
+    // draws and the dark one in case a server ever sends it: above the axis (In), and below it (Out).
+    private static readonly (byte R, byte G, byte B)[] PreviousAbove = [(0x33, 0x33, 0x00), (0xC8, 0xC8, 0x70)];
+    private static readonly (byte R, byte G, byte B)[] PreviousBelow = [(0x00, 0x00, 0x99), (0x7A, 0x7A, 0xFF)];
+
     /// <summary>The restyled SVG; anything that isn't an rrdtool SVG comes back unchanged.</summary>
     public static string Apply(string svg, GraphPalette palette) => Restyle(svg, palette).Svg;
 
@@ -96,6 +109,18 @@ public static partial class GraphSvgStyle
     /// each run of drawing is taken to be a series.
     /// </remarks>
     public static StyledGraph Restyle(string svg, GraphPalette palette, IReadOnlySet<int>? hidden = null, bool cropLegend = false)
+        => Restyle(svg, palette, hidden, cropLegend, comparison: false);
+
+    /// <summary>
+    /// As <see cref="Restyle(string, GraphPalette, IReadOnlySet{int}?, bool)"/>,
+    /// for a graph drawn with its preceding period (#152) when
+    /// <paramref name="comparison"/> is true - only for an image whose
+    /// <c>GraphImage.ComparedWith</c> is set, since older graphs use the same
+    /// colours for ordinary series. Each preceding-period series takes the
+    /// colour of the series it repeats (In above the axis, Out below), drawn dashed
+    /// and lighter, and is listed in <see cref="StyledGraph.ComparisonSeries"/>.
+    /// </summary>
+    public static StyledGraph Restyle(string svg, GraphPalette palette, IReadOnlySet<int>? hidden, bool cropLegend, bool comparison)
     {
         if (string.IsNullOrEmpty(svg) || !svg.Contains("<svg", StringComparison.Ordinal))
         {
@@ -125,7 +150,25 @@ public static partial class GraphSvgStyle
             swatches.Clear();
         }
 
-        var colours = AssignColours(families, palette);
+        // A series' colour as LibreNMS drew it: its legend entry's, or its first path's.
+        var drawn = swatches.Count > 0
+            ? swatches
+            : Enumerable.Range(0, families.Count).Select(i => paths.First(p => p.Series == i).Colour!.Value).ToList();
+        var compared = comparison
+            ? Enumerable.Range(0, drawn.Count).Where(i => PreviousAbove.Contains(drawn[i]) || PreviousBelow.Contains(drawn[i])).ToHashSet()
+            : new HashSet<int>();
+
+        // A preceding-period line repeats the series on its side of the axis: In above, Out below,
+        // in their usual colours when the window itself has no data to draw.
+        var own = AssignColours(families.Where((_, i) => !compared.Contains(i)).ToList(), palette);
+        var colours = new List<string>(families.Count);
+        var ownSeries = 0;
+        for (var i = 0; i < families.Count; i++)
+        {
+            colours.Add(!compared.Contains(i) ? own[ownSeries++]
+                : PreviousAbove.Contains(drawn[i]) ? (own.Count > 0 ? own[0] : palette.Accent)
+                : own.Count > 1 ? own[1] : palette.Ok);
+        }
 
         // A legend's colour square takes the colour of the series it stands for.
         var swatchColours = new Dictionary<(byte, byte, byte), string>();
@@ -140,13 +183,13 @@ public static partial class GraphSvgStyle
         }
 
         var index = 0;
-        var styled = PathElement().Replace(svg, _ => Restyle(paths[index++], palette, colours, swatchColours, hidden) ?? string.Empty);
+        var styled = PathElement().Replace(svg, _ => Restyle(paths[index++], palette, colours, swatchColours, hidden, compared) ?? string.Empty);
         if (cropLegend && swatches.Count > 0)
         {
             styled = CropBelowAxis(styled, paths);
         }
 
-        return new StyledGraph(styled, colours, swatches.Select(c => $"#{c.R:X2}{c.G:X2}{c.B:X2}").ToList());
+        return new StyledGraph(styled, colours, swatches.Select(c => $"#{c.R:X2}{c.G:X2}{c.B:X2}").ToList()) { ComparisonSeries = compared };
     }
 
     /// <summary>
@@ -348,7 +391,7 @@ public static partial class GraphSvgStyle
     };
 
     /// <summary>One &lt;path&gt;, restyled - or null to drop it (minor and vertical grid, a hidden series).</summary>
-    private static string? Restyle(PathInfo info, GraphPalette palette, List<string> colours, Dictionary<(byte, byte, byte), string> swatchColours, IReadOnlySet<int>? hidden)
+    private static string? Restyle(PathInfo info, GraphPalette palette, List<string> colours, Dictionary<(byte, byte, byte), string> swatchColours, IReadOnlySet<int>? hidden, HashSet<int> compared)
     {
         var path = info.Markup;
         var colourAttribute = info.IsLine ? "stroke" : "fill";
@@ -385,6 +428,14 @@ public static partial class GraphSvgStyle
                 }
 
                 path = SetAttribute(path, colourAttribute, colours[series]);
+                if (compared.Contains(series))
+                {
+                    // Dashed and lighter: the same colour as the series it repeats, told apart without colour.
+                    return info.IsLine
+                        ? SetAttribute(SetAttribute(SetAttribute(path, "stroke-width", "1.6"), "stroke-dasharray", "5 3"), "stroke-opacity", "0.75")
+                        : SetAttribute(path, "fill-opacity", Format(Math.Min(Opacity(path, "fill-opacity") ?? 1, palette.AreaOpacity / 2)));
+                }
+
                 if (info.IsLine)
                 {
                     return Width(path) is { } width && width >= 1 && width < 1.6 ? SetAttribute(path, "stroke-width", "1.6") : path;
