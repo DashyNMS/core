@@ -602,7 +602,9 @@ public sealed class LibreNmsTransport : ILibreNmsTransport, IDisposable
 
             if (!IsSuccess(response.StatusCode))
             {
-                throw new LibreNmsApiException(DescribeHttpFailure(response.StatusCode, relativeUrl), response.StatusCode);
+                // A graph LibreNMS can't draw answers with its JSON error envelope
+                // ("No Data files"), whose message says why (#159).
+                throw new LibreNmsApiException(DescribeHttpFailure(response.StatusCode, relativeUrl), response.StatusCode, ErrorMessageOf(content));
             }
 
             return content;
@@ -746,6 +748,29 @@ public sealed class LibreNmsTransport : ILibreNmsTransport, IDisposable
             throw new LibreNmsApiException(
                 $"Could not read the '{collectionProperty}' data returned by LibreNMS.",
                 innerException: ex);
+        }
+    }
+
+    /// <summary>The "message" of a JSON error envelope, or null for any other body (an SVG, an HTML error page).</summary>
+    private static string? ErrorMessageOf(string content)
+    {
+        if (string.IsNullOrWhiteSpace(content) || content.TrimStart()[0] != '{')
+        {
+            return null;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(content);
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                   && document.RootElement.TryGetProperty("message", out var message)
+                   && message.ValueKind == JsonValueKind.String
+                ? message.GetString()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 

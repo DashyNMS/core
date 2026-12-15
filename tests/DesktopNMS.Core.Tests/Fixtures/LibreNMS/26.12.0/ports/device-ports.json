@@ -1,0 +1,20 @@
+{
+    "status": "ok",
+    "ports": [
+        {
+            "port_id": 1005,
+            "device_id": 7,
+            "ifIndex": 5,
+            "ifName": "1/1/5",
+            "ifDescr": "1/1/5",
+            "ifOperStatus": "up",
+            "vlans": [
+                {
+                    "vlan": 20,
+                    "untagged": true
+                }
+            ]
+        }
+    ],
+    "count": 1
+}

@@ -1,0 +1,32 @@
+{
+    "status": "ok",
+    "port": [
+        {
+            "port_id": 1008,
+            "device_id": 7,
+            "ifIndex": 8,
+            "ifName": "1/1/8",
+            "ifDescr": "1/1/8",
+            "ifAlias": "access port",
+            "ifOperStatus": "up",
+            "ifAdminStatus": "up",
+            "ifSpeed": 1000000000,
+            "ifInErrors_delta": 0,
+            "ifOutErrors_delta": 0,
+            "statistics": [
+                {
+                    "port_id": 1008,
+                    "ifInDiscards": 0,
+                    "ifInDiscards_prev": null,
+                    "ifInDiscards_delta": null,
+                    "ifInDiscards_rate": null,
+                    "ifOutDiscards": 0,
+                    "ifOutDiscards_prev": null,
+                    "ifOutDiscards_delta": null,
+                    "ifOutDiscards_rate": null
+                }
+            ]
+        }
+    ],
+    "count": 1
+}
