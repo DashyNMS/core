@@ -1,0 +1,20 @@
+{
+    "status": "ok",
+    "port": [
+        {
+            "port_id": 1009,
+            "device_id": 7,
+            "ifIndex": 9,
+            "ifName": "1/1/9",
+            "ifDescr": "1/1/9",
+            "ifAlias": "access port",
+            "ifOperStatus": "up",
+            "ifAdminStatus": "up",
+            "ifSpeed": 1000000000,
+            "ifInErrors_delta": 0,
+            "ifOutErrors_delta": 0,
+            "statistics": []
+        }
+    ],
+    "count": 1
+}

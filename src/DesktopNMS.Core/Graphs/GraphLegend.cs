@@ -66,6 +66,16 @@ public static class GraphLegend
     /// or discards, which the API's port rates leave out.
     /// </summary>
     public static IReadOnlyList<GraphLegendEntry> ForPort(string graphType, IReadOnlyList<string> names, Port port)
+        => ForPort(graphType, names, port, null);
+
+    /// <summary>
+    /// As <see cref="ForPort(string, IReadOnlyList{string}, Port)"/>, with the
+    /// discard rates too when the port's <paramref name="discards"/> have been
+    /// read (#159) - "–" where they weren't reported or the counter was reset.
+    /// PoE series have no current value: LibreNMS's API reports per-port power
+    /// only as the graph.
+    /// </summary>
+    public static IReadOnlyList<GraphLegendEntry> ForPort(string graphType, IReadOnlyList<string> names, Port port, PortDiscards? discards)
         => names.Select(name => new GraphLegendEntry(name, null, (graphType, name) switch
         {
             ("port_bits", "In") => Format(port.IfInOctetsRate, v => FormatRate(v * 8)),
@@ -74,6 +84,8 @@ public static class GraphLegend
             ("port_upkts", "Out") => Format(port.IfOutUcastPktsRate, FormatPerSecond),
             ("port_errors", "Errors in") => Format(port.IfInErrorsRate, FormatPerSecond),
             ("port_errors", "Errors out") => Format(port.IfOutErrorsRate, FormatPerSecond),
+            ("port_errors", "Discards in") when discards is not null => Format(discards.In.PerSecond, FormatPerSecond),
+            ("port_errors", "Discards out") when discards is not null => Format(discards.Out.PerSecond, FormatPerSecond),
             _ => null,
         })).ToList();
 

@@ -67,6 +67,19 @@ public static class GraphImages
            && svg.Contains("<foreignObject", StringComparison.OrdinalIgnoreCase)
            && (svg.Contains(">No Authorization<", StringComparison.Ordinal) || svg.Contains(">No Auth<", StringComparison.Ordinal));
 
+    /// <summary>
+    /// True when LibreNMS couldn't draw a graph because it has no data for it:
+    /// a 500 "No Data files" (checked live on 26.12.0), as for the PoE graph
+    /// of a port that doesn't report PoE (#159). An app shows that as "no
+    /// history" rather than as a failure.
+    /// </summary>
+    public static bool IsMissingData(LibreNmsApiException exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        return exception.StatusCode is HttpStatusCode.InternalServerError
+               && string.Equals(exception.ServerMessage?.Trim(), "No Data files", StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>Throws a 403 for a denied graph, so it shows as not allowed rather than as a broken graph.</summary>
     public static void ThrowIfDenied(string? svg)
     {

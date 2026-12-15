@@ -215,7 +215,7 @@ internal sealed partial class DemoFleet
         return true;
     }
 
-    private DemoResponse PortRoute(string[] parts)
+    private DemoResponse PortRoute(string[] parts, IReadOnlyDictionary<string, string> query)
     {
         if (parts[1] == "mac" && parts.Length >= 3)
         {
@@ -244,8 +244,47 @@ internal sealed partial class DemoFleet
             return Collection("ports", _ports.Select(PortJson));
         }
 
-        var found = _ports.Where(p => p.Id == id).Select(PortJson).ToList();
-        return found.Count == 0 ? Fail(404, "Port does not exist") : Ok(new Dictionary<string, object?> { ["port"] = found });
+        var match = _ports.Where(p => p.Id == id).ToList();
+
+        // with=statistics adds the port's ports_statistics row, as 26.12 does,
+        // which answers a port that doesn't exist with an empty list (checked live).
+        if (query.TryGetValue("with", out var with) && with == "statistics")
+        {
+            return Ok(new Dictionary<string, object?> { ["port"] = match.Select(p => (object)WithStatistics(p)).ToList() });
+        }
+
+        return match.Count == 0
+            ? Fail(404, "Port does not exist")
+            : Ok(new Dictionary<string, object?> { ["port"] = match.Select(PortJson).ToList() });
+    }
+
+    /// <summary>
+    /// A port with its discard counters (#159): totals that grow with its
+    /// traffic, a few dropped inbound each poll on a port that's erroring too.
+    /// </summary>
+    private static Dictionary<string, object?> WithStatistics(ExamplePort p)
+    {
+        var port = PortJson(p);
+        var row = port.GetType().GetProperties().ToDictionary(x => x.Name, x => x.GetValue(port));
+        var inDelta = p.Up && p.Errors > 0 ? 42L : 0L;
+        var inTotal = (ulong)(p.Load * 1_000_000) + (ulong)p.Id * 17UL;
+        var outTotal = (ulong)p.Id * 3UL;
+        row["statistics"] = new[]
+        {
+            new Dictionary<string, object?>
+            {
+                ["port_id"] = p.Id,
+                ["ifInDiscards"] = inTotal,
+                ["ifInDiscards_prev"] = inTotal - (ulong)inDelta,
+                ["ifInDiscards_delta"] = inDelta,
+                ["ifInDiscards_rate"] = inDelta / 300,
+                ["ifOutDiscards"] = outTotal,
+                ["ifOutDiscards_prev"] = outTotal,
+                ["ifOutDiscards_delta"] = 0L,
+                ["ifOutDiscards_rate"] = 0L,
+            },
+        };
+        return row;
     }
 
     // ------------------------------------------------------------ routing
@@ -303,7 +342,7 @@ internal sealed partial class DemoFleet
                 return SearchRoute(parts);
 
             case "ports" when parts.Length >= 2:
-                return PortRoute(parts);
+                return PortRoute(parts, query);
 
             case "devices" when parts.Length == 1:
                 return Collection("devices", _devices.Select(DeviceJson));
@@ -390,6 +429,10 @@ internal sealed partial class DemoFleet
 
         switch (parts[2])
         {
+            // No example switch keeps per-port PoE, as most real ones don't (#159).
+            case "ports" when parts.Length >= 5 && parts[4] == Graphs.GraphSeriesNames.PortPoeGraph:
+                return Fail(500, "No Data files");
+
             case "ports" when parts.Length >= 5:
                 return Graph(_graphs.Traffic(width, height, Seed(device.Name + parts[3]), PortOf(device, parts[3])?.Load ?? 0.3), query);
 

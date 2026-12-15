@@ -1,0 +1,40 @@
+{
+    "status": "ok",
+    "port": [
+        {
+            "port_id": 1007,
+            "device_id": 7,
+            "ifIndex": 7,
+            "ifName": "1/1/7",
+            "ifDescr": "1/1/7",
+            "ifAlias": "access port",
+            "ifOperStatus": "up",
+            "ifAdminStatus": "up",
+            "ifSpeed": 1000000000,
+            "ifInErrors_delta": 0,
+            "ifOutErrors_delta": 0,
+            "statistics": [
+                {
+                    "port_id": 1007,
+                    "ifInNUcastPkts": 5120,
+                    "ifInNUcastPkts_prev": 5100,
+                    "ifInNUcastPkts_delta": 20,
+                    "ifInNUcastPkts_rate": 0,
+                    "ifInDiscards": 18446744073709551615,
+                    "ifInDiscards_prev": 18446744073709550615,
+                    "ifInDiscards_delta": 9223372036854775807,
+                    "ifInDiscards_rate": 3,
+                    "ifOutDiscards": 9223372036854775808,
+                    "ifOutDiscards_prev": 9223372036854775808,
+                    "ifOutDiscards_delta": 0,
+                    "ifOutDiscards_rate": 0,
+                    "ifInBroadcastPkts": 900,
+                    "ifInBroadcastPkts_prev": 890,
+                    "ifInBroadcastPkts_delta": 10,
+                    "ifInBroadcastPkts_rate": 0
+                }
+            ]
+        }
+    ],
+    "count": 1
+}

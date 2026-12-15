@@ -260,6 +260,18 @@ public interface IPortsApi
     Task<Port?> GetAsync(int portId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// GET /api/v0/ports/{id}?with=statistics - one port's inbound and outbound
+    /// discards (#159), for when the port is opened: one request for one port,
+    /// never part of <see cref="ListForDeviceAsync"/>, whose route can't add
+    /// them. <see cref="PortDiscards.Unreported"/> before LibreNMS has polled
+    /// them, or on a server that doesn't send them; null when the port no
+    /// longer exists. A port this account may not see throws a 403.
+    /// An implementation that doesn't read them says unreported.
+    /// </summary>
+    Task<PortDiscards?> GetDiscardsAsync(int portId, CancellationToken cancellationToken = default)
+        => Task.FromResult<PortDiscards?>(PortDiscards.Unreported);
+
+    /// <summary>
     /// GET /api/v0/ports/mac/{mac}. Every port whose forwarding table has
     /// learned <paramref name="mac"/>, with <see cref="Port.FdbEntriesCount"/>
     /// set - the fewest-MACs port first, usually the one the host plugs into.
