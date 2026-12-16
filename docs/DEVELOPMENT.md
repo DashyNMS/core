@@ -85,7 +85,7 @@ Dependabot uses `build(deps): ...` for every ecosystem. Authenticated Dependabot
 The same standard as every DashyNMS repository: `type(scope): what changes, in plain words`.
 
 - **Types:** `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `revert`.
-- **Scopes:** `api`, `alerting`, `rules`, `sensors`, `graphs`, `services`, `sign-in`, `settings`, `json`, `licences`, `intelligence`, `help`, `demo`, `deps`.
+- **Scopes:** `api`, `alerting`, `rules`, `sensors`, `graphs`, `dashboard`, `maps`, `services`, `sign-in`, `settings`, `json`, `licences`, `intelligence`, `help`, `demo`, `deps`.
 - **The description:** lower-case start, no full stop, under about 72 characters.
 - **Issues:** issue titles use the same form, worded as the result the fix delivers.
 - **PRs:** one issue per PR, squash-merged, with `Closes #NN` for completed work or `Refs #NN` for partial work in the description.

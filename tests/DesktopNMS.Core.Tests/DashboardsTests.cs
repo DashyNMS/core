@@ -281,6 +281,117 @@ public sealed class DashboardsTests : IDisposable
         Assert.NotNull(read.Clone());
     }
 
+    [Fact]
+    public void A_custom_map_dashboard_is_added_without_widgets_and_saved()
+    {
+        var store = Load("""{"dashboards":[{"id":"one","name":"Wall","widgets":[{"id":"a"}]}]}""");
+        var layout = new DashboardLayoutService(store);
+
+        var map = layout.CreateCustomMapDashboard("Wall", "map1");
+
+        Assert.Equal("Wall 2", map.Name);
+        Assert.True(map.IsCustomMap);
+        Assert.Empty(map.Widgets);
+        Assert.Equal("map1", (string?)Save(store)["dashboards"]![1]!["customMapId"]);
+        Assert.Throws<ArgumentException>(() => layout.CreateCustomMapDashboard("Blank", " "));
+    }
+
+    [Fact]
+    public void A_grid_dashboard_from_before_custom_maps_is_unchanged_on_load_and_save()
+    {
+        var store = Load("""{"dashboards":[{"id":"one","name":"Optics","widgets":[{"id":"a","widgetType":"TopErrors"}]}]}""");
+
+        var saved = Save(store)["dashboards"]![0]!.AsObject();
+        var dashboard = Assert.Single(store.Current.Dashboards);
+
+        Assert.False(dashboard.IsCustomMap);
+        Assert.Equal("a", Assert.Single(dashboard.Widgets).Id);
+        Assert.False(saved.ContainsKey("customMapId"));
+        Assert.False(saved.ContainsKey("isCustomMap"));
+    }
+
+    [Fact]
+    public void Cloning_duplicating_and_importing_keep_the_custom_map()
+    {
+        var store = Load("""{"dashboards":[{"id":"one","name":"Core","customMapId":"map1"}]}""");
+        var layout = new DashboardLayoutService(store);
+
+        var duplicate = layout.DuplicateDashboard("one")!;
+        var imported = layout.ImportDashboard(DashboardFile.Read(DashboardFile.Write(layout.Current)));
+
+        Assert.Equal("map1", layout.Current.Clone().CustomMapId);
+        Assert.Equal("map1", duplicate.CustomMapId);
+        Assert.Equal("map1", imported.CustomMapId);
+        Assert.NotEqual("one", imported.Id);
+    }
+
+    [Fact]
+    public void Normalising_a_custom_map_dashboard_trims_the_id_and_drops_stray_widgets()
+    {
+        var dashboard = new DashboardDefinition { CustomMapId = " map1 ", Widgets = { new DashboardWidget() } };
+        dashboard.Normalise();
+
+        Assert.Equal("map1", dashboard.CustomMapId);
+        Assert.Empty(dashboard.Widgets);
+
+        var blank = new DashboardDefinition { CustomMapId = "  ", Widgets = { new DashboardWidget() } };
+        blank.Normalise();
+
+        Assert.False(blank.IsCustomMap);
+        Assert.Single(blank.Widgets);
+    }
+
+    [Fact]
+    public void A_grid_dashboard_file_stays_version_1_and_a_map_dashboard_file_is_version_2()
+    {
+        var grid = JsonNode.Parse(DashboardFile.Write(new DashboardDefinition { Name = "Grid" }))!;
+        var mapJson = DashboardFile.Write(new DashboardDefinition { Name = "Map", CustomMapId = "map1" });
+        var map = JsonNode.Parse(mapJson)!;
+
+        Assert.Equal(1, (int)grid["version"]!);
+        Assert.Null(grid["customMapId"]);
+        Assert.Equal(2, (int)map["version"]!);
+        Assert.Equal("map1", DashboardFile.Read(mapJson).CustomMapId);
+    }
+
+    [Fact]
+    public void A_custom_map_widget_keeps_its_map_and_display_options()
+    {
+        var store = Load("""{"dashboards":[{"id":"one","widgets":[]}]}""");
+        var layout = new DashboardLayoutService(store);
+        var widget = layout.AddWidget(DashboardWidgetTypes.CustomMap, "Core");
+        var changes = 0;
+        layout.Changed += (_, _) => changes++;
+
+        layout.SetCustomMap(widget.Id, " map1 ", autoFit: false, showLegend: false, showLabels: true);
+        layout.SetCustomMap(widget.Id, "map1", autoFit: false, showLegend: false, showLabels: true);
+
+        Assert.Equal(1, changes);
+        Assert.True(DashboardWidgetTypes.IsKnown(DashboardWidgetTypes.CustomMap));
+        var copy = layout.DuplicateWidget(widget.Id)!;
+        Assert.Equal("map1", copy.CustomMapId);
+        Assert.False(copy.CustomMapAutoFit);
+        Assert.False(copy.CustomMapShowLegend);
+        Assert.True(copy.CustomMapShowLabels);
+
+        var read = DashboardFile.Read(DashboardFile.Write(layout.Current));
+        Assert.Equal("map1", read.Widgets[0].CustomMapId);
+        Assert.False(read.Widgets[0].CustomMapAutoFit);
+    }
+
+    [Fact]
+    public void A_widget_saved_before_custom_maps_reads_with_the_custom_map_defaults()
+    {
+        var read = DashboardFile.Read("""{"format":"dashynms-dashboard","version":1,"widgets":[{"widgetType":"Alerts"}]}""");
+
+        var widget = Assert.Single(read.Widgets);
+        Assert.Null(widget.CustomMapId);
+        Assert.True(widget.CustomMapAutoFit);
+        Assert.True(widget.CustomMapShowLegend);
+        Assert.True(widget.CustomMapShowLabels);
+        Assert.Null(widget.Extra);
+    }
+
     private SettingsStore Load(string json)
     {
         File.WriteAllText(SettingsFile, json);

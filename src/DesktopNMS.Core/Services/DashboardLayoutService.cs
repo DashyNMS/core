@@ -124,6 +124,15 @@ public interface IDashboardLayoutService
 
     /// <summary>Keeps an Event log or Graylog widget to a Spotlight (desktop#552): devices, groups and locations, each once. Empty is the whole network.</summary>
     void SetSpotlight(string widgetId, IReadOnlyList<DesktopNMS.Core.Spotlights.SpotlightTarget> spotlight);
+
+    /// <summary>
+    /// A dashboard that shows one saved custom map full-page (desktop#788),
+    /// named uniquely and added at the end. It isn't shown until <see cref="Show"/>.
+    /// </summary>
+    DashboardDefinition CreateCustomMapDashboard(string name, string customMapId);
+
+    /// <summary>Sets a Custom map widget's map (null to unpick it) and display options (desktop#787).</summary>
+    void SetCustomMap(string widgetId, string? customMapId, bool autoFit, bool showLegend, bool showLabels);
 }
 
 public sealed class DashboardLayoutService : IDashboardLayoutService
@@ -191,6 +200,17 @@ public sealed class DashboardLayoutService : IDashboardLayoutService
     {
         var all = AllDashboards;
         var dashboard = new DashboardDefinition { Name = DashboardDefinition.UniqueName(name, all) };
+        all.Add(dashboard);
+        SaveDashboards();
+        return dashboard;
+    }
+
+    public DashboardDefinition CreateCustomMapDashboard(string name, string customMapId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(customMapId);
+
+        var all = AllDashboards;
+        var dashboard = new DashboardDefinition { Name = DashboardDefinition.UniqueName(name, all), CustomMapId = customMapId.Trim() };
         all.Add(dashboard);
         SaveDashboards();
         return dashboard;
@@ -558,6 +578,27 @@ public sealed class DashboardLayoutService : IDashboardLayoutService
         }
 
         widget.Spotlight = distinct;
+        _settings.Save();
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void SetCustomMap(string widgetId, string? customMapId, bool autoFit, bool showLegend, bool showLabels)
+    {
+        var mapId = string.IsNullOrWhiteSpace(customMapId) ? null : customMapId.Trim();
+        var widget = Find(widgetId);
+        if (widget is null
+            || (widget.CustomMapId == mapId
+                && widget.CustomMapAutoFit == autoFit
+                && widget.CustomMapShowLegend == showLegend
+                && widget.CustomMapShowLabels == showLabels))
+        {
+            return;
+        }
+
+        widget.CustomMapId = mapId;
+        widget.CustomMapAutoFit = autoFit;
+        widget.CustomMapShowLegend = showLegend;
+        widget.CustomMapShowLabels = showLabels;
         _settings.Save();
         Changed?.Invoke(this, EventArgs.Empty);
     }

@@ -20,8 +20,15 @@ public static class DashboardFile
     /// <summary>Written as <c>format</c> so a file picked by mistake - a settings file, say - is refused rather than read as an empty dashboard.</summary>
     public const string Format = "dashynms-dashboard";
 
-    /// <summary>The newest shape this version writes and reads.</summary>
-    public const int CurrentVersion = 1;
+    /// <summary>
+    /// The newest shape this version writes and reads. Version 2 added
+    /// <see cref="DashboardDefinition.CustomMapId"/>; a grid dashboard is
+    /// still written as version 1, so older versions keep opening it, while
+    /// they refuse a map dashboard rather than open it as an empty grid.
+    /// </summary>
+    public const int CurrentVersion = 2;
+
+    private const int GridVersion = 1;
 
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -38,9 +45,10 @@ public static class DashboardFile
         var file = new Envelope
         {
             Format = Format,
-            Version = CurrentVersion,
+            Version = dashboard.IsCustomMap ? CurrentVersion : GridVersion,
             Name = dashboard.Name,
             Widgets = dashboard.Clone().Widgets,
+            CustomMapId = dashboard.CustomMapId,
         };
         return JsonSerializer.Serialize(file, Options);
     }
@@ -77,6 +85,7 @@ public static class DashboardFile
         {
             Name = file.Name ?? DashboardDefinition.DefaultName,
             Widgets = file.Widgets ?? new List<DashboardWidget>(),
+            CustomMapId = file.CustomMapId,
         };
         dashboard.Normalise();
         return dashboard;
@@ -91,5 +100,7 @@ public static class DashboardFile
         public string? Name { get; set; }
 
         public List<DashboardWidget>? Widgets { get; set; }
+
+        public string? CustomMapId { get; set; }
     }
 }

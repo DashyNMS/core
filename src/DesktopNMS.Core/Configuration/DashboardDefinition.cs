@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json.Serialization;
 
 namespace DesktopNMS.Core.Configuration;
 
@@ -24,11 +25,25 @@ public sealed class DashboardDefinition
 
     public List<DashboardWidget> Widgets { get; set; } = new();
 
+    /// <summary>
+    /// The saved custom map this dashboard shows full-page instead of a
+    /// widget grid (desktop#788), or null for an ordinary grid dashboard. A
+    /// wall screen often wants one diagram, not a layout of tiles. The map
+    /// lives in the custom map store, so a dashboard whose map was deleted
+    /// keeps the id and the app shows that it's missing.
+    /// </summary>
+    public string? CustomMapId { get; set; }
+
+    /// <summary>Shows <see cref="CustomMapId"/> rather than <see cref="Widgets"/>.</summary>
+    [JsonIgnore]
+    public bool IsCustomMap => CustomMapId is not null;
+
     public DashboardDefinition Clone() => new()
     {
         Id = Id,
         Name = Name,
         Widgets = Widgets.Select(w => w.Clone()).ToList(),
+        CustomMapId = CustomMapId,
     };
 
     /// <summary>
@@ -55,6 +70,11 @@ public sealed class DashboardDefinition
         if (string.IsNullOrWhiteSpace(Id)) Id = Guid.NewGuid().ToString("N");
         Name = CleanName(Name);
         Widgets ??= new List<DashboardWidget>();
+        CustomMapId = string.IsNullOrWhiteSpace(CustomMapId) ? null : CustomMapId.Trim();
+
+        // A map dashboard never shows widgets, so it keeps none: otherwise a
+        // hand-edited file could carry a hidden layout into Duplicate and Export.
+        if (IsCustomMap) Widgets.Clear();
         Widgets.RemoveAll(w => w is null);
         foreach (var widget in Widgets)
         {

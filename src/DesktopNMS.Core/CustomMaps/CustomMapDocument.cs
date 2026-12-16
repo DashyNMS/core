@@ -40,6 +40,14 @@ public sealed class CustomMapDocument
     /// <summary>Gap, in map pixels, left between the two halves of a link at its midpoint.</summary>
     public int EdgeSeparation { get; set; } = 10;
 
+    /// <summary>
+    /// <see cref="CustomMapNodeColouring.Custom"/> keeps every node in its own
+    /// colours, for a map whose colours carry their own meaning; the default
+    /// lets each device-linked node show its device's live status (core#166).
+    /// </summary>
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public CustomMapNodeColouring NodeColouring { get; set; }
+
     public CustomMapBackground Background { get; set; } = new();
 
     public CustomMapLegend Legend { get; set; } = new();
@@ -61,6 +69,19 @@ public sealed class CustomMapDocument
 
     public static string NewId() => Guid.NewGuid().ToString("N");
 
+    /// <summary>
+    /// Whether <paramref name="node"/> is drawn in live status colours rather
+    /// than its own: only a node linked to a device or another map has a
+    /// status, and either the map or the node can opt out.
+    /// </summary>
+    public bool UsesStatusColours(CustomMapNode node)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        return NodeColouring == CustomMapNodeColouring.Status
+            && node.Colouring == CustomMapNodeColouring.Status
+            && (node.DeviceId is not null || node.LinkedMapId is not null);
+    }
+
     /// <summary>A deep copy - the editor works on one, so Cancel can simply throw it away.</summary>
     public CustomMapDocument Clone() => CustomMapSerializer.Deserialize(CustomMapSerializer.Serialize(this));
 
@@ -73,6 +94,16 @@ public sealed class CustomMapDocument
             Images.Remove(id);
         }
     }
+}
+
+/// <summary>How a node linked to a device or another map is coloured.</summary>
+public enum CustomMapNodeColouring
+{
+    /// <summary>By live status - up, down, maintenance, warning or disabled. Unlinked nodes have no status and keep their own colours.</summary>
+    Status,
+
+    /// <summary>Always in the node's own background, border and text colours.</summary>
+    Custom,
 }
 
 public enum CustomMapBackgroundType
@@ -157,6 +188,9 @@ public static class CustomMapNodeStyles
     /// <summary>A node drawn with one of the map's embedded images.</summary>
     public const string Image = "image";
 
+    /// <summary>An embedded image cropped to a circle - vis.js's circularImage.</summary>
+    public const string ImageCircle = "image_circle";
+
     public static IReadOnlyList<(string Value, string Label)> All { get; } = new[]
     {
         (Box, "Box"),
@@ -175,7 +209,11 @@ public static class CustomMapNodeStyles
         (Square, "Square"),
         (Icon, "Icon"),
         (Image, "Image"),
+        (ImageCircle, "Image (circular)"),
     };
+
+    /// <summary>Styles drawn with one of the map's embedded images, so <see cref="CustomMapNode.ImageId"/> applies.</summary>
+    public static bool UsesImage(string style) => style is Image or ImageCircle;
 
     /// <summary>Shapes whose label sits inside them (like vis.js) rather than below.</summary>
     public static bool HasLabelInside(string style) => style is Box or Circle or Database or Ellipse or Text;
@@ -215,6 +253,10 @@ public sealed class CustomMapNode
 
     public string BorderColour { get; set; } = "#2B7CE9";
 
+    /// <summary>Set to <see cref="CustomMapNodeColouring.Custom"/> to keep this node in its own colours even while linked - see <see cref="CustomMapDocument.UsesStatusColours"/>.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public CustomMapNodeColouring Colouring { get; set; }
+
     public double X { get; set; }
 
     public double Y { get; set; }
@@ -235,7 +277,24 @@ public sealed class CustomMapNode
         TextColour = TextColour,
         BackgroundColour = BackgroundColour,
         BorderColour = BorderColour,
+        Colouring = Colouring,
     };
+}
+
+/// <summary>Where a link's label sits relative to its line - vis.js's font.align, as LibreNMS offers it.</summary>
+public enum CustomMapTextAlign
+{
+    /// <summary>Level, centred on the line.</summary>
+    Horizontal,
+
+    /// <summary>Along the line, above it.</summary>
+    Top,
+
+    /// <summary>Along the line, on it.</summary>
+    Middle,
+
+    /// <summary>Along the line, below it.</summary>
+    Bottom,
 }
 
 public enum CustomMapLineStyle
@@ -282,6 +341,9 @@ public sealed class CustomMapEdge
 
     public string TextColour { get; set; } = "#343434";
 
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public CustomMapTextAlign TextAlign { get; set; }
+
     /// <summary>The midpoint the two halves meet at - dragged in the editor; "recentred" puts it back halfway.</summary>
     public double MidX { get; set; }
 
@@ -298,6 +360,7 @@ public sealed class CustomMapEdge
         TextFace = TextFace,
         TextSize = TextSize,
         TextColour = TextColour,
+        TextAlign = TextAlign,
     };
 }
 
