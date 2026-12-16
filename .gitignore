@@ -8,6 +8,7 @@ publish/
 dist/
 TestResults/
 __pycache__/
+node_modules/
 
 # Shared developer files
 .DS_Store

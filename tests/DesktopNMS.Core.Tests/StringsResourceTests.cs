@@ -113,6 +113,32 @@ public sealed partial class StringsResourceTests
 
     [Theory]
     [MemberData(nameof(Translations))]
+    public void A_translation_keeps_the_glossary_terms_that_stay_English(string tag)
+    {
+        // A glossary row that reads the same in every language is a name or
+        // abbreviation that is never translated (#170).
+        string[][] rows = File.ReadAllLines(Path.Combine(Folder, "glossary.csv")).Select(line => line.Split(',')).ToArray();
+        var languages = rows[0].Skip(1).Take(InterfaceLanguages.Supported.Count - 1).ToArray();
+        Assert.Contains(tag, languages);
+        var kept = rows.Skip(1)
+            .Where(row => row.Skip(1).Take(languages.Length).All(translation => translation == row[0]))
+            .Select(row => row[0])
+            .ToList();
+        Assert.Contains("LibreNMS", kept);
+
+        var english = English;
+        foreach (var (key, (value, _)) in Read($"Strings.{tag}.resx"))
+        {
+            var source = english.TryGetValue(key, out var entry) ? entry.Value : english[StemOf(key) + "_other"].Value;
+            foreach (var term in kept.Where(t => Regex.IsMatch(source, $@"\b{Regex.Escape(t)}\b")))
+            {
+                Assert.True(value.Contains(term, StringComparison.Ordinal), $"{tag} {key} should keep '{term}' in English: {value}");
+            }
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Translations))]
     public void The_satellite_assembly_is_built_and_found(string tag)
     {
         var resources = new ResourceManager("DesktopNMS.Core.Localisation.Strings", typeof(InterfaceLanguages).Assembly);

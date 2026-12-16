@@ -1,0 +1,110 @@
+name: Translations
+
+# Drafts Strings.<locale>.resx from the English with General Translation (#170)
+# and opens a pull request with the result, so every translation is reviewed
+# before it ships. Only the English interface text leaves the repository:
+# never device or network data. Run it by hand, or let a change to an English
+# Strings.resx on main start it.
+#
+# Needs the GT_API_KEY secret (a key that can upload, translate and download)
+# and the GT_PROJECT_ID variable. Without the key it says so and stops.
+#
+# GitHub doesn't start other workflows for a pull request opened with this
+# run's token, so close and reopen the pull request to run CI on it.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/**/Strings.resx"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: translations
+  cancel-in-progress: false
+
+jobs:
+  translate:
+    name: Draft translations
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GT_API_KEY: ${{ secrets.GT_API_KEY }}
+      GT_PROJECT_ID: ${{ vars.GT_PROJECT_ID }}
+      BRANCH: translations/draft
+      ISSUE: ${{ vars.TRANSLATION_ISSUE || '170' }}
+    steps:
+      - name: Check General Translation is set up
+        id: setup
+        run: |
+          if [ -z "$GT_API_KEY" ] || [ -z "$GT_PROJECT_ID" ]; then
+            echo "::notice::Add the GT_API_KEY secret and GT_PROJECT_ID variable to draft translations."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.setup.outputs.ready == 'true'
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.setup.outputs.ready == 'true'
+        with:
+          node-version: 26
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: steps.setup.outputs.ready == 'true'
+        with:
+          global-json-file: global.json
+
+      # The CLI and everything it uses come from the committed lock file.
+      - name: Install the General Translation CLI
+        if: steps.setup.outputs.ready == 'true'
+        run: npm ci --prefix localisation --ignore-scripts --no-audit --no-fund
+
+      # --save-local sends reviewed edits to the translations back first, so a
+      # redraft keeps them. Nothing is published to General Translation's CDN.
+      - name: Draft the translations
+        if: steps.setup.outputs.ready == 'true'
+        run: localisation/node_modules/.bin/gt translate --save-local --omit-config-ids
+
+      - name: Check every translation against the English
+        if: steps.setup.outputs.ready == 'true'
+        run: dotnet test tests/DesktopNMS.Core.Tests -c Release --filter "FullyQualifiedName~StringsResourceTests"
+
+      - name: Open or update the pull request
+        if: steps.setup.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add -- 'src/**/*.resx'
+          if [ -f gt-lock.json ]; then git add -- gt-lock.json; fi
+          if git diff --cached --quiet; then
+            echo "The translations are up to date."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git commit -m "chore(localisation): redraft translations from the English text"
+          gh auth setup-git
+          git push --force origin "$BRANCH"
+
+          if [ -z "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
+            gh pr create --base main --head "$BRANCH" \
+              --title "chore(localisation): redraft translations from the English text" \
+              --body "Refs #$ISSUE
+
+          General Translation drafted these from the English \`Strings.resx\` in run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. Review each language before merging, and check that the glossary terms in \`localisation/glossary.csv\` read as recorded.
+
+          Close and reopen this pull request to run CI: GitHub doesn't start it for a pull request opened by a workflow.
+
+          Desktop, mobile and MCP need do nothing until they take the next Core package."
+          fi
