@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace DesktopNMS.Core.Models;
@@ -92,7 +93,29 @@ public sealed record PortStatistics(Port Port, PortCounters Discards, PortCounte
     public bool IsReported => Discards.IsReported || Broadcast.IsReported || Multicast.IsReported;
 }
 
-/// <summary>A port row as <c>ports/{id}?with=statistics</c> returns it - its relationship, which <see cref="Port"/> doesn't read.</summary>
+/// <summary>
+/// A port row as <c>ports/{id}?with=statistics</c> returns it, read once into
+/// both the port's own columns and its <c>statistics</c> relationship, which
+/// <see cref="Models.Port"/> doesn't model.
+/// </summary>
+[JsonConverter(typeof(PortRowWithStatisticsConverter))]
+internal sealed record PortRowWithStatistics(Port Port, PortStatisticsRow? Statistics);
+
+/// <summary>Reads a <see cref="PortRowWithStatistics"/>; Core never writes one.</summary>
+internal sealed class PortRowWithStatisticsConverter : JsonConverter<PortRowWithStatistics>
+{
+    public override PortRowWithStatistics Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        using var row = JsonDocument.ParseValue(ref reader);
+        var port = row.RootElement.Deserialize<Port>(options) ?? throw new JsonException("Expected a port row.");
+        return new PortRowWithStatistics(port, row.RootElement.Deserialize<PortWithStatistics>(options)?.Statistics?.FirstOrDefault());
+    }
+
+    public override void Write(Utf8JsonWriter writer, PortRowWithStatistics value, JsonSerializerOptions options)
+        => throw new NotSupportedException();
+}
+
+/// <summary>A port row's <c>statistics</c> relationship - the part <see cref="Port"/> doesn't read.</summary>
 internal sealed class PortWithStatistics
 {
     /// <summary>

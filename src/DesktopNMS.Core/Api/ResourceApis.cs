@@ -493,23 +493,16 @@ internal sealed class PortsApi : IPortsApi
         // The single-port route is the only one that takes with=statistics;
         // the device's port list accepts only with=vlans.
         var url = "ports/" + portId.ToString(CultureInfo.InvariantCulture) + "?with=statistics";
-        var rows = await _transport.GetCollectionAsync<System.Text.Json.JsonElement>(url, "port", cancellationToken).ConfigureAwait(false);
+
+        // Parsed as part of the transport's own read, so a row that can't be read
+        // fails that request rather than one already counted as a success.
+        var rows = await _transport.GetCollectionAsync<PortRowWithStatistics>(url, "port", cancellationToken).ConfigureAwait(false);
         if (rows.Count == 0)
         {
             return null;
         }
 
-        // One row read twice: the port's own columns, and the relationship Port doesn't model.
-        try
-        {
-            var port = rows[0].Deserialize<Port>(LibreNmsJson.Options)!;
-            var statistics = rows[0].Deserialize<PortWithStatistics>(LibreNmsJson.Options)?.Statistics?.FirstOrDefault();
-            return statistics?.ToStatistics(port) ?? PortStatistics.Unreported(port);
-        }
-        catch (System.Text.Json.JsonException ex)
-        {
-            throw new LibreNmsApiException("Could not read the port data returned by LibreNMS.", innerException: ex);
-        }
+        return rows[0].Statistics?.ToStatistics(rows[0].Port) ?? PortStatistics.Unreported(rows[0].Port);
     }
 
     public async Task<IReadOnlyList<Port>> FindByLearnedMacAsync(string mac, CancellationToken cancellationToken = default)
