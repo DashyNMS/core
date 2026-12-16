@@ -1,3 +1,5 @@
+using DesktopNMS.Core.Localisation;
+
 namespace DesktopNMS.Core.Graphs;
 
 /// <summary>
@@ -14,6 +16,39 @@ public static partial class GraphSeriesNames
 
     /// <param name="LegendInOrder">Whether the legend lists every series, in this order - false when some come and go (with the time range, say), so only colours can say which is which.</param>
     private sealed record Definition(IReadOnlyList<Series> Series, bool LegendInOrder);
+
+    // The series names Core translates (#169): the port graphs' and the
+    // common In and Out. LibreNMS's vendor-specific names stay as it wrote
+    // them, as LibreNMS's own pages show them.
+    private static readonly Dictionary<string, Func<string>> Labels = new(StringComparer.Ordinal)
+    {
+        ["In"] = () => Strings.GraphSeries_In,
+        ["Out"] = () => Strings.GraphSeries_Out,
+        ["Errors in"] = () => Strings.GraphSeries_ErrorsIn,
+        ["Errors out"] = () => Strings.GraphSeries_ErrorsOut,
+        ["Discards in"] = () => Strings.GraphSeries_DiscardsIn,
+        ["Discards out"] = () => Strings.GraphSeries_DiscardsOut,
+        ["Broadcast in"] = () => Strings.GraphSeries_BroadcastIn,
+        ["Broadcast out"] = () => Strings.GraphSeries_BroadcastOut,
+        ["Multicast in"] = () => Strings.GraphSeries_MulticastIn,
+        ["Multicast out"] = () => Strings.GraphSeries_MulticastOut,
+        ["Consumption"] = () => Strings.GraphSeries_Consumption,
+        ["Peak"] = () => Strings.GraphSeries_Peak,
+        ["Allocated"] = () => Strings.GraphSeries_Allocated,
+        ["Available"] = () => Strings.GraphSeries_Available,
+    };
+
+    /// <summary>
+    /// A series name from <see cref="Resolve"/> as the legend shows it, in the
+    /// interface language: "In" is "Eingang" in German. Names Core doesn't
+    /// translate come back as they are. Only for display: match readings and
+    /// remember hidden series by the English name.
+    /// </summary>
+    public static string Label(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return Labels.TryGetValue(name, out var label) ? label() : name;
+    }
 
     /// <summary>Whether there's a definition for this graph at all.</summary>
     public static bool Knows(string graphName) => Generated.ContainsKey(graphName) || Ports.ContainsKey(graphName);

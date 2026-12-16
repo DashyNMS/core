@@ -28,6 +28,20 @@
     <EmbeddedResource Include="Intelligence\Instructions\*.md" LogicalName="DesktopNMS.Core.Intelligence.Instructions.%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <!-- Core's own interface text (#169). The English file is compiled into
+       this assembly; each Strings.<locale>.resx becomes a satellite assembly
+       in <locale>/DesktopNMS.Core.resources.dll, which the package carries.
+       The accessor is generated at build, so a key can't be misspelt. -->
+  <ItemGroup>
+    <EmbeddedResource Update="Localisation\Strings.resx">
+      <StronglyTypedFileName>$(IntermediateOutputPath)Strings.Designer.cs</StronglyTypedFileName>
+      <StronglyTypedLanguage>CSharp</StronglyTypedLanguage>
+      <StronglyTypedNamespace>DesktopNMS.Core.Localisation</StronglyTypedNamespace>
+      <StronglyTypedClassName>Strings</StronglyTypedClassName>
+      <StronglyTypedManifestPrefix>DesktopNMS.Core.Localisation</StronglyTypedManifestPrefix>
+    </EmbeddedResource>
+  </ItemGroup>
+
   <ItemGroup>
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
   </ItemGroup>

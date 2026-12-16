@@ -8,7 +8,9 @@ namespace DesktopNMS.Core.Search;
 /// Network Search results as CSV (#91), like upstream's host export, so every
 /// app writes the same file: one row per switch port an endpoint is learned
 /// on, plus a row for each MAC no port has learned. Times are LibreNMS's own,
-/// in the server's time zone, as its API reports them.
+/// in the server's time zone, as its API reports them. The headings stay in
+/// English whatever the interface language (#169), so the file reads the
+/// same into scripts and spreadsheets wherever it was exported.
 /// </summary>
 public static class NetworkSearchExport
 {

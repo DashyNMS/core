@@ -1,12 +1,25 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using DesktopNMS.Core.Localisation;
 using DesktopNMS.Core.Models;
 
 namespace DesktopNMS.Core.Graphs;
 
 /// <summary>One series in a graph's legend: what it is, and its value now.</summary>
+/// <param name="Name">
+/// The series' identity: LibreNMS's English name, or the sensor's own
+/// description. It never changes with the interface language, so match
+/// readings and remember hidden series (<see cref="Configuration.AppSettings.GraphHiddenSeries"/>) by it.
+/// </param>
 /// <param name="SensorId">For a sensor graph: the sensor, whose own graph can be fetched to fit the scale to it alone.</param>
-public sealed record GraphLegendEntry(string Name, string? Detail, string? Value, int? SensorId = null);
+public sealed record GraphLegendEntry(string Name, string? Detail, string? Value, int? SensorId = null)
+{
+    /// <summary>The name in the interface language when Core translates it (#169); null to show <see cref="Name"/>.</summary>
+    public string? DisplayName { get; init; }
+
+    /// <summary>What the legend shows: <see cref="DisplayName"/>, or <see cref="Name"/> when there's no translation.</summary>
+    public string Label => DisplayName ?? Name;
+}
 
 /// <summary>
 /// The app's own legend for a LibreNMS graph (asked for with "legend=no"):
@@ -16,6 +29,8 @@ public sealed record GraphLegendEntry(string Name, string? Detail, string? Value
 /// a device's sensors of one class (sensor.inc.php: by description), its
 /// processors (processor_separate.inc.php: as stored) and its traffic
 /// (bits.inc.php: In, then Out). Anything else keeps LibreNMS's own legend.
+/// Each entry's <see cref="GraphLegendEntry.Label"/> is in the interface
+/// language, and its <see cref="GraphLegendEntry.Name"/> stays English (#169).
 /// </summary>
 public static class GraphLegend
 {
@@ -32,14 +47,20 @@ public static class GraphLegend
             .Where(s => string.Equals(s.SensorClass, sensorClass, StringComparison.OrdinalIgnoreCase))
             .OrderBy(s => s.Description, StringComparer.OrdinalIgnoreCase)
             .ThenBy(s => s.SensorId)
-            .Select(s => new GraphLegendEntry(s.Description ?? $"Sensor {s.SensorId}", null, FormatSensor(s.Current, sensorClass, s.Unit), s.SensorId))
+            .Select(s => new GraphLegendEntry(s.Description ?? $"Sensor {s.SensorId}", null, FormatSensor(s.Current, sensorClass, s.Unit), s.SensorId)
+            {
+                DisplayName = s.Description is null ? CoreText.Format(Strings.GraphLegend_Sensor, s.SensorId) : null,
+            })
             .ToList();
 
     /// <summary>A device's processors, in the order they're stored - as LibreNMS draws them.</summary>
     public static IReadOnlyList<GraphLegendEntry> ForProcessors(IEnumerable<ProcessorSensor> processors)
         => processors
             .OrderBy(p => p.ProcessorId)
-            .Select(p => new GraphLegendEntry(p.Description ?? $"Processor {p.ProcessorId}", null, p.UsagePercent is { } usage && double.IsFinite(usage) && usage >= 0 && usage <= 100 ? $"{(usage == 0 ? 0d : usage):0}%" : "–"))
+            .Select(p => new GraphLegendEntry(p.Description ?? $"Processor {p.ProcessorId}", null, p.UsagePercent is { } usage && double.IsFinite(usage) && usage >= 0 && usage <= 100 ? $"{(usage == 0 ? 0d : usage):0}%" : "–")
+            {
+                DisplayName = p.Description is null ? CoreText.Format(Strings.GraphLegend_Processor, p.ProcessorId) : null,
+            })
             .ToList();
 
     /// <summary>
@@ -54,8 +75,8 @@ public static class GraphLegend
         var counted = ports.Where(p => !p.Deleted && !p.Disabled && !p.Ignore && !IsLeftOutOfTraffic(p)).ToList();
         return new[]
         {
-            new GraphLegendEntry("In", null, FormatTraffic(counted.Select(p => p.IfInOctetsRate))),
-            new GraphLegendEntry("Out", null, FormatTraffic(counted.Select(p => p.IfOutOctetsRate))),
+            new GraphLegendEntry("In", null, FormatTraffic(counted.Select(p => p.IfInOctetsRate))) { DisplayName = GraphSeriesNames.Label("In") },
+            new GraphLegendEntry("Out", null, FormatTraffic(counted.Select(p => p.IfOutOctetsRate))) { DisplayName = GraphSeriesNames.Label("Out") },
         };
     }
 
@@ -91,7 +112,7 @@ public static class GraphLegend
             ("port_nupkts", "Multicast in") when statistics is not null => Format(statistics.Multicast.In.PerSecond, FormatPerSecond),
             ("port_nupkts", "Multicast out") when statistics is not null => Format(statistics.Multicast.Out.PerSecond, FormatPerSecond),
             _ => null,
-        })).ToList();
+        }) { DisplayName = GraphSeriesNames.Label(name) }).ToList();
 
     // Keep unavailable contributions out of the subtotal, but never present that
     // subtotal as a complete device total. Overflow cannot produce a useful subtotal.
@@ -114,7 +135,7 @@ public static class GraphLegend
 
         var bits = total * 8;
         if (!known || !double.IsFinite(bits)) return "–";
-        return FormatRate(bits) + (incomplete ? " (incomplete)" : string.Empty);
+        return incomplete ? CoreText.Format(Strings.GraphLegend_Incomplete, FormatRate(bits)) : FormatRate(bits);
     }
 
     private static string Format(double? value, Func<double, string> format) => value is { } v ? format(v) : "–";

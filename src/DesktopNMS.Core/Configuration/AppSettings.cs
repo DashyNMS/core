@@ -503,6 +503,17 @@ public sealed class AppSettings
     public AppTheme Theme { get; set; } = AppTheme.System;
 
     /// <summary>
+    /// The interface language as a BCP 47 tag from
+    /// <see cref="Localisation.InterfaceLanguages.Supported"/>, or null to
+    /// follow the system (#168). Read it through
+    /// <see cref="Localisation.InterfaceLanguages.Resolve"/>, which treats a tag
+    /// this version doesn't support as System default. Such a tag is kept as
+    /// saved, so a newer app that does support it still finds it. A change
+    /// applies after a restart.
+    /// </summary>
+    public string? Language { get; set; }
+
+    /// <summary>
     /// Which map the Maps tab opens on: "Network", "Geographical", or (once
     /// custom maps exist) "custom:{id}". A string rather than an enum so a
     /// specific custom map can be named - see <see cref="DefaultMapNetwork"/>.
@@ -621,6 +632,7 @@ public sealed class AppSettings
         JigglePhysicsOnMaps = JigglePhysicsOnMaps,
         AccentColor = AccentColor,
         Theme = Theme,
+        Language = Language,
         DefaultMap = DefaultMap,
         DefaultLog = DefaultLog,
         MapTileUrl = MapTileUrl,

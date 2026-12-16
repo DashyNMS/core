@@ -1,3 +1,5 @@
+using DesktopNMS.Core.Localisation;
+
 namespace DesktopNMS.Core.Models;
 
 /// <summary>
@@ -29,13 +31,14 @@ public enum DeviceState
 
 public static class DeviceStateExtensions
 {
+    /// <summary>The status as the interface shows it, in the current interface language (#169) - not for logs or matching.</summary>
     public static string ToDisplayString(this DeviceState state) => state switch
     {
-        DeviceState.Up => "Up",
-        DeviceState.Down => "Down",
-        DeviceState.Disabled => "Disabled",
-        DeviceState.Ignored => "Ignored",
-        DeviceState.Maintenance => "Maintenance",
-        _ => "Unknown",
+        DeviceState.Up => Strings.DeviceState_Up,
+        DeviceState.Down => Strings.DeviceState_Down,
+        DeviceState.Disabled => Strings.DeviceState_Disabled,
+        DeviceState.Ignored => Strings.DeviceState_Ignored,
+        DeviceState.Maintenance => Strings.DeviceState_Maintenance,
+        _ => Strings.DeviceState_Unknown,
     };
 }

@@ -1,4 +1,5 @@
 using DesktopNMS.Core.Configuration;
+using DesktopNMS.Core.Localisation;
 using DesktopNMS.Core.Models;
 
 namespace DesktopNMS.Core.Alerting;
@@ -191,22 +192,37 @@ public static class AlertNotificationPlanner
         return any;
     }
 
-    /// <summary>"Critical: core-sw-01", "Critical again: ...", "Recovered: ..." and so on.</summary>
+    /// <summary>
+    /// "Critical: core-sw-01", "Critical again: ...", "Recovered: ..." and so
+    /// on, in the current interface language (#169). Each is a whole phrase,
+    /// as other languages put "again" elsewhere.
+    /// </summary>
     public static string BuildTitle(AlertChange change, string device)
     {
         ArgumentNullException.ThrowIfNull(change);
 
-        return change.Kind switch
+        var again = change.Kind == AlertChangeKind.Reopened;
+        var template = change.Kind switch
         {
-            AlertChangeKind.Recovered => $"Recovered: {device}",
-            AlertChangeKind.Acknowledged => $"Acknowledged: {device}",
-            AlertChangeKind.Unacknowledged => $"Unacknowledged: {device}",
-            AlertChangeKind.Reopened => $"{change.Alert.Severity.ToDisplayString()} again: {device}",
-            _ => $"{change.Alert.Severity.ToDisplayString()}: {device}",
+            AlertChangeKind.Recovered => Strings.NotificationTitle_Recovered,
+            AlertChangeKind.Acknowledged => Strings.NotificationTitle_Acknowledged,
+            AlertChangeKind.Unacknowledged => Strings.NotificationTitle_Unacknowledged,
+            _ => change.Alert.Severity switch
+            {
+                AlertSeverity.Critical => again ? Strings.NotificationTitle_CriticalAgain : Strings.NotificationTitle_Critical,
+                AlertSeverity.Warning => again ? Strings.NotificationTitle_WarningAgain : Strings.NotificationTitle_Warning,
+                AlertSeverity.Ok => again ? Strings.NotificationTitle_OkAgain : Strings.NotificationTitle_Ok,
+                _ => again ? Strings.NotificationTitle_UnknownAgain : Strings.NotificationTitle_Unknown,
+            },
         };
+
+        return CoreText.Format(template, device);
     }
 
-    /// <summary>Explains, in one line, why a set of changes produced no notification.</summary>
+    /// <summary>
+    /// Explains, in one line, why a set of changes produced no notification.
+    /// It's for logs, so it stays in English whatever the interface language.
+    /// </summary>
     public static string DescribeSuppression(IReadOnlyList<AlertChange> changes, NotificationSettings settings, DateTime localNow)
     {
         var reasons = new List<string>();
@@ -239,7 +255,7 @@ public static class AlertNotificationPlanner
             var count = changes.Count(c => c.IsProblem && c.Alert.Severity == severity);
             if (count > 0)
             {
-                reasons.Add($"{count} {severity.ToDisplayString().ToLowerInvariant()}, which is switched off");
+                reasons.Add($"{count} {severity.ToApiValue()}, which is switched off");
             }
         }
 
@@ -282,7 +298,9 @@ public static class AlertNotificationPlanner
 
     /// <summary>
     /// What the faults are: "CPU 0, CPU 1 and 2 more", "2 more faults, 6 open",
-    /// "All 4 faults cleared" - or for a single alert its note, or what it's about.
+    /// "All 4 faults cleared" - or for a single alert its note, or what it's
+    /// about. Core's words are in the current interface language (#169); the
+    /// note and fault names are the network's own.
     /// </summary>
     public static string? Detail(AlertChange change)
     {
@@ -295,20 +313,20 @@ public static class AlertNotificationPlanner
                 var parts = new List<string>();
                 if (change.AddedCount > 0)
                 {
-                    parts.Add(change.AddedCount == 1 ? "1 more fault" : $"{change.AddedCount} more faults");
+                    parts.Add(CoreText.Plural("NotificationDetail_MoreFaults", change.AddedCount));
                 }
 
                 if (change.ClearedCount > 0)
                 {
-                    parts.Add($"{change.ClearedCount} cleared");
+                    parts.Add(CoreText.Plural("NotificationDetail_Cleared", change.ClearedCount));
                 }
 
-                parts.Add($"{change.OutstandingCount} open");
+                parts.Add(CoreText.Plural("NotificationDetail_Open", change.OutstandingCount));
                 return string.Join(", ", parts);
             }
 
             case AlertChangeKind.Recovered when change.ClearedCount > 1:
-                return $"All {change.ClearedCount} faults cleared";
+                return CoreText.Format(Strings.NotificationDetail_AllCleared, change.ClearedCount);
         }
 
         if (change.OutstandingCount > 1)
@@ -316,12 +334,14 @@ public static class AlertNotificationPlanner
             var names = change.Faults.Select(AlertGrouping.EntityName).OfType<string>().Distinct().ToList();
             if (names.Count == 0)
             {
-                return $"{change.OutstandingCount} faults";
+                return CoreText.Format(Strings.NotificationDetail_Faults, change.OutstandingCount);
             }
 
             var shown = names.Take(2).ToList();
             var more = change.OutstandingCount - shown.Count;
-            return more > 0 ? $"{string.Join(", ", shown)} and {more} more" : string.Join(" and ", shown);
+            return more > 0
+                ? CoreText.Plural("NotificationDetail_NamesAndMore", more, string.Join(", ", shown))
+                : shown.Count == 2 ? CoreText.Format(Strings.NotificationDetail_TwoNames, shown[0], shown[1]) : shown[0];
         }
 
         return string.IsNullOrWhiteSpace(change.Alert.Note)
@@ -343,7 +363,7 @@ public static class AlertNotificationPlanner
             ? AlertSummaryText.Build(problems
                 .Select(c => new AlertSummaryItem(c.Alert.Severity, deviceName(c.Alert), c.Alert.DisplayRuleName, deviceLocation?.Invoke(c.Alert)))
                 .ToList())
-            : ($"{changes.Count} alert updates", "See DashyNMS for details.", null);
+            : (CoreText.Plural("AlertUpdates", changes.Count), Strings.AlertUpdates_Body, null);
 
         var sticky = critical > 0 && settings.Critical.Persistence != ToastPersistence.Transient;
 
