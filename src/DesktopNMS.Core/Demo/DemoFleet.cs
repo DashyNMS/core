@@ -259,8 +259,9 @@ internal sealed partial class DemoFleet
     }
 
     /// <summary>
-    /// A port with its discard counters (#159): totals that grow with its
-    /// traffic, a few dropped inbound each poll on a port that's erroring too.
+    /// A port with its statistics (#159, #174): discard totals that grow with
+    /// its traffic, a few dropped inbound each poll on a port that's erroring
+    /// too, and broadcast and multicast at a steady trickle.
     /// </summary>
     private static Dictionary<string, object?> WithStatistics(ExamplePort p)
     {
@@ -282,6 +283,22 @@ internal sealed partial class DemoFleet
                 ["ifOutDiscards_prev"] = outTotal,
                 ["ifOutDiscards_delta"] = 0L,
                 ["ifOutDiscards_rate"] = 0L,
+                ["ifInBroadcastPkts"] = inTotal * 3 + 10_000,
+                ["ifInBroadcastPkts_prev"] = inTotal * 3 + 10_000 - 600,
+                ["ifInBroadcastPkts_delta"] = 600L,
+                ["ifInBroadcastPkts_rate"] = 2L,
+                ["ifOutBroadcastPkts"] = outTotal * 5 + 10_000,
+                ["ifOutBroadcastPkts_prev"] = outTotal * 5 + 10_000 - 300,
+                ["ifOutBroadcastPkts_delta"] = 300L,
+                ["ifOutBroadcastPkts_rate"] = 1L,
+                ["ifInMulticastPkts"] = inTotal * 7 + 10_000,
+                ["ifInMulticastPkts_prev"] = inTotal * 7 + 10_000 - 4_500,
+                ["ifInMulticastPkts_delta"] = 4_500L,
+                ["ifInMulticastPkts_rate"] = 15L,
+                ["ifOutMulticastPkts"] = outTotal * 2 + 10_000,
+                ["ifOutMulticastPkts_prev"] = outTotal * 2 + 10_000 - 900,
+                ["ifOutMulticastPkts_delta"] = 900L,
+                ["ifOutMulticastPkts_rate"] = 3L,
             },
         };
         return row;
