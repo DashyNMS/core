@@ -23,10 +23,20 @@ public static class DashboardWidgetTypes
     public const string EventLog = "EventLog";
     public const string Graylog = "Graylog";
 
+    /// <summary>
+    /// A saved custom map drawn live inside a tile (desktop#787). Its settings
+    /// are <see cref="DashboardWidget.CustomMapId"/>,
+    /// <see cref="DashboardWidget.CustomMapAutoFit"/>,
+    /// <see cref="DashboardWidget.CustomMapShowLegend"/> and
+    /// <see cref="DashboardWidget.CustomMapShowLabels"/>; the tile's title is
+    /// <see cref="DashboardWidget.Title"/>.
+    /// </summary>
+    public const string CustomMap = "CustomMap";
+
     public static IReadOnlySet<string> Known { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
         Sensors, Alerts, AlertsGauge, DeviceStatus, RecentlyViewed, PinnedDevices, Graph, Wireless,
-        TopInterfaces, TopErrors, TopDevices, EventLog, Graylog,
+        TopInterfaces, TopErrors, TopDevices, EventLog, Graylog, CustomMap,
     };
 
     public static bool IsKnown(string? widgetType) => widgetType is not null && Known.Contains(widgetType);

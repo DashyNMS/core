@@ -1266,6 +1266,22 @@ public sealed class DashboardWidget
     public List<Spotlights.SpotlightTarget> Spotlight { get; set; } = new();
 
     /// <summary>
+    /// For a Custom map widget (desktop#787): the saved map it shows, null
+    /// until one is picked. The map stays in the custom map store rather than
+    /// being copied in, so editing it updates every widget that shows it.
+    /// </summary>
+    public string? CustomMapId { get; set; }
+
+    /// <summary>For a Custom map widget: refit the whole map to the tile whenever it's resized, rather than keeping the zoom someone set.</summary>
+    public bool CustomMapAutoFit { get; set; } = true;
+
+    /// <summary>For a Custom map widget: show the link-utilisation legend. Off suits a small diagram used as a status tile.</summary>
+    public bool CustomMapShowLegend { get; set; } = true;
+
+    /// <summary>For a Custom map widget: show node and link labels. Off leaves just the coloured shapes, for a compact status tile.</summary>
+    public bool CustomMapShowLabels { get; set; } = true;
+
+    /// <summary>
     /// Anything in the stored widget this version doesn't model - another
     /// widget type's settings, written by DashyNMS Mobile or a newer desktop -
     /// kept as it was so saving here never strips it (#196).
@@ -1301,7 +1317,11 @@ public sealed class DashboardWidget
         GraylogStreamId = GraylogStreamId,
         GraylogRangeSeconds = GraylogRangeSeconds,
         Spotlight = Spotlight.Select(t => t.Clone()).ToList(),
-        Extra =Extra is null ? null : new Dictionary<string, JsonElement>(Extra),
+        CustomMapId = CustomMapId,
+        CustomMapAutoFit = CustomMapAutoFit,
+        CustomMapShowLegend = CustomMapShowLegend,
+        CustomMapShowLabels = CustomMapShowLabels,
+        Extra = Extra is null ? null : new Dictionary<string, JsonElement>(Extra),
     };
 
     /// <summary>Clamps anything a hand-edited settings file could have made nonsensical.</summary>
@@ -1327,6 +1347,7 @@ public sealed class DashboardWidget
         Sensors.RemoveAll(s => s is null);
         Spotlight ??= new List<Spotlights.SpotlightTarget>();
         Spotlight.RemoveAll(t => t is null);
+        if (string.IsNullOrWhiteSpace(CustomMapId)) CustomMapId = null;
     }
 }
 

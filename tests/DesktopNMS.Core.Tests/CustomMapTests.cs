@@ -153,6 +153,92 @@ public sealed class CustomMapStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_map_saved_before_status_colouring_loads_with_device_nodes_in_status_colours()
+    {
+        // Synthetic .map written before core#166: no colouring or text alignment.
+        const string legacy = """
+            {
+              "formatVersion": 1,
+              "id": "legacymap",
+              "name": "Legacy",
+              "nodes": [
+                { "id": "a", "label": "sw1", "deviceId": 12, "backgroundColour": "#112233" },
+                { "id": "b", "label": "Internet", "backgroundColour": "#445566" },
+                { "id": "c", "label": "Site B", "linkedMapId": "other" }
+              ],
+              "edges": [ { "id": "e", "node1Id": "a", "node2Id": "b", "portId": 991 } ]
+            }
+            """;
+
+        var map = CustomMapSerializer.Deserialize(legacy);
+
+        Assert.Equal(CustomMapNodeColouring.Status, map.NodeColouring);
+        Assert.True(map.UsesStatusColours(map.Nodes[0]));
+        Assert.False(map.UsesStatusColours(map.Nodes[1]));
+        Assert.True(map.UsesStatusColours(map.Nodes[2]));
+        Assert.Equal("#112233", map.Nodes[0].BackgroundColour);
+        Assert.Equal(CustomMapTextAlign.Horizontal, Assert.Single(map.Edges).TextAlign);
+    }
+
+    [Fact]
+    public void Custom_colouring_opts_out_per_node_or_for_the_whole_map()
+    {
+        var map = SampleMap();
+        map.Nodes[0].Colouring = CustomMapNodeColouring.Custom;
+
+        Assert.False(map.UsesStatusColours(map.Nodes[0]));
+        Assert.True(map.UsesStatusColours(map.Nodes[1]));
+
+        map.NodeColouring = CustomMapNodeColouring.Custom;
+        Assert.False(map.UsesStatusColours(map.Nodes[1]));
+    }
+
+    [Fact]
+    public void Colouring_text_alignment_and_circular_images_round_trip_through_save_clone_and_export()
+    {
+        var map = SampleMap();
+        map.NodeColouring = CustomMapNodeColouring.Custom;
+        map.Nodes[0].Colouring = CustomMapNodeColouring.Custom;
+        map.Nodes[1].Style = CustomMapNodeStyles.ImageCircle;
+        map.Nodes[1].ImageId = "logo";
+        map.Images["logo"] = new CustomMapImage { Data = "AAAA" };
+        map.Edges[0].TextAlign = CustomMapTextAlign.Bottom;
+        map.EdgeDefaults.TextAlign = CustomMapTextAlign.Top;
+        _store.Save(map);
+
+        var loaded = _store.Load(map.Id)!;
+        var clone = loaded.Clone();
+        var exported = Path.Combine(_folder, "exported.map");
+        _store.Export(map.Id, exported);
+        var imported = _store.Import(exported);
+
+        foreach (var copy in new[] { loaded, clone, imported })
+        {
+            Assert.Equal(CustomMapNodeColouring.Custom, copy.NodeColouring);
+            Assert.Equal(CustomMapNodeColouring.Custom, copy.Nodes[0].Colouring);
+            Assert.Equal(CustomMapNodeColouring.Status, copy.Nodes[1].Colouring);
+            Assert.Equal(CustomMapNodeStyles.ImageCircle, copy.Nodes[1].Style);
+            Assert.Equal(new[] { "logo" }, copy.Images.Keys);
+            Assert.Equal(CustomMapTextAlign.Bottom, copy.Edges[0].TextAlign);
+            Assert.Equal(CustomMapTextAlign.Top, copy.EdgeDefaults.TextAlign);
+        }
+
+        Assert.Contains("\"textAlign\": \"Bottom\"", File.ReadAllText(Path.Combine(_folder, map.Id + ".map")));
+    }
+
+    [Fact]
+    public void New_nodes_and_links_from_defaults_keep_colouring_and_text_alignment()
+    {
+        var node = new CustomMapNode { Colouring = CustomMapNodeColouring.Custom }.CopyStyle();
+        var edge = new CustomMapEdge { TextAlign = CustomMapTextAlign.Middle }.CopyStyle();
+
+        Assert.Equal(CustomMapNodeColouring.Custom, node.Colouring);
+        Assert.Equal(CustomMapTextAlign.Middle, edge.TextAlign);
+        Assert.True(CustomMapNodeStyles.UsesImage(CustomMapNodeStyles.ImageCircle));
+        Assert.Contains(CustomMapNodeStyles.All, s => s.Value == CustomMapNodeStyles.ImageCircle);
+    }
+
+    [Fact]
     public void Deleting_removes_the_file()
     {
         var map = SampleMap();
