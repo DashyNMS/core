@@ -355,6 +355,20 @@ public sealed class DashboardsTests : IDisposable
     }
 
     [Fact]
+    public void A_map_dashboard_can_be_pointed_at_another_map_but_a_grid_one_is_left_alone()
+    {
+        var store = Load("""{"dashboards":[{"id":"grid","widgets":[{"id":"a"}]},{"id":"map","customMapId":"gone"}]}""");
+        var layout = new DashboardLayoutService(store);
+
+        layout.SetDashboardCustomMap("map", " map2 ");
+        layout.SetDashboardCustomMap("grid", "map2");
+
+        Assert.Equal("map2", (string?)Save(store)["dashboards"]![1]!["customMapId"]);
+        Assert.False(layout.Dashboards[0].IsCustomMap);
+        Assert.Single(layout.Dashboards[0].Widgets);
+    }
+
+    [Fact]
     public void A_blank_map_id_is_written_as_a_version_1_grid_dashboard()
     {
         var json = JsonNode.Parse(DashboardFile.Write(new DashboardDefinition { Name = "Grid", CustomMapId = "  " }))!;

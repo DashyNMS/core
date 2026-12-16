@@ -142,6 +142,13 @@ public interface IDashboardLayoutService
     /// </summary>
     DashboardDefinition CreateCustomMapDashboard(string name, string customMapId);
 
+    /// <summary>
+    /// Points a custom map dashboard at another saved map - when its map was
+    /// deleted, or an imported dashboard's map isn't on this computer. A no-op
+    /// for a grid dashboard, which this never turns into a map one.
+    /// </summary>
+    void SetDashboardCustomMap(string dashboardId, string customMapId);
+
     /// <summary>Sets a Custom map widget's map (null to unpick it) and display options (desktop#787).</summary>
     void SetCustomMap(string widgetId, string? customMapId, bool autoFit, bool showLegend, bool showLabels);
 }
@@ -225,6 +232,24 @@ public sealed class DashboardLayoutService : IDashboardLayoutService
         all.Add(dashboard);
         SaveDashboards();
         return dashboard;
+    }
+
+    public void SetDashboardCustomMap(string dashboardId, string customMapId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(customMapId);
+
+        var mapId = customMapId.Trim();
+        if (AllDashboards.FirstOrDefault(d => d.Id == dashboardId) is not { IsCustomMap: true } dashboard || dashboard.CustomMapId == mapId)
+        {
+            return;
+        }
+
+        dashboard.CustomMapId = mapId;
+        SaveDashboards();
+        if (dashboard.Id == Current.Id)
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     public void RenameDashboard(string dashboardId, string name)
