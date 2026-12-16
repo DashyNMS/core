@@ -63,10 +63,11 @@ public static class InterfaceLanguages
     private static readonly HashSet<string> EuropeanPortugueseRegions = new(StringComparer.OrdinalIgnoreCase) { "PT", "AO", "MZ" };
 
     // A language subtag, then subtags of two to eight letters or digits, where
-    // a one-character singleton ("x" for private use, or an extension) must
-    // be followed by at least one: enough to reject a damaged value such as
-    // "de-x" without judging every registered subtag.
-    private static readonly Regex WellFormed = new("^[a-z]{2,3}(-[a-z0-9]{2,8}|-[a-z0-9](-[a-z0-9]{1,8})+)*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    // an extension's singleton ("u", say) needs subtags of two to eight after
+    // it, and private use ("x") ends the tag with subtags of one to eight:
+    // enough to reject a damaged value such as "de-x" or "de-u-co-x" without
+    // judging every registered subtag.
+    private static readonly Regex WellFormed = new("^[a-z]{2,3}(-[a-z0-9]{2,8}|-[a-wyz0-9](-[a-z0-9]{2,8})+)*(-x(-[a-z0-9]{1,8})+)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>The supported language with exactly this tag, ignoring case; null for anything else.</summary>
     public static InterfaceLanguage? Find(string? tag)
