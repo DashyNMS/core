@@ -17,7 +17,7 @@
 
 ---
 
-DashyNMS Core is the plain .NET library behind [DashyNMS desktop](https://github.com/DashyNMS/desktop), [DashyNMS Mobile](https://github.com/DashyNMS/mobile) and [DashyNMS MCP](https://github.com/DashyNMS/mcp). It has no UI. Each app adds its own screens on top, so an alert is counted, named and notified the same way everywhere.
+DashyNMS Core is the plain .NET library behind [DashyNMS desktop](https://github.com/DashyNMS/desktop), [DashyNMS Mobile](https://github.com/DashyNMS/mobile) ([App Store](https://apps.apple.com/app/dashynms/id6761732613)) and [DashyNMS MCP](https://github.com/DashyNMS/mcp). It has no UI. Each app adds its own screens on top, so an alert is counted, named and notified the same way everywhere.
 
 ## What's in it
 
