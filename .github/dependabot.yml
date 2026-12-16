@@ -32,3 +32,15 @@ updates:
     ignore:
       - dependency-name: "Microsoft.Extensions.*"
         update-types: ["version-update:semver-major"]
+
+  # The General Translation CLI the Translations workflow runs (#170).
+  - package-ecosystem: npm
+    commit-message:
+      prefix: build(deps)
+    directory: /localisation
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      translation:
+        update-types: [minor, patch]

@@ -38,6 +38,18 @@ The interface is translated into German (`de`), French (`fr`), Spanish (`es`), B
 
 Only the interface language follows the user's choice. Apps call `InterfaceLanguages.Apply` before building the interface, which sets `CurrentUICulture`; `CurrentCulture` stays on the OS regional format for numbers, dates and times.
 
+### Drafting translations
+
+[General Translation](https://generaltranslation.com/en-GB) drafts the translations with AI. Its `gt` CLI, pinned in `localisation/package-lock.json`, reads every English `.resx` under `src/` and writes `Strings.<locale>.resx` beside it, as `gt.config.json` sets out. The output is committed, so the apps need no SDK and make no network calls for it. Only English interface text is sent, never device or network data. General Translation's terms say it doesn't train models on customer data or outputs, and the service is hosted in the United States.
+
+- **In CI:** the **Translations** workflow (`translations.yml`) runs when an English `Strings.resx` changes on `main`, or by hand. It drafts the translations, runs `StringsResourceTests` on them and opens or updates a pull request from `translations/draft`. GitHub doesn't run CI for a pull request a workflow opens, so close and reopen it to start the checks. Merge or close that pull request before the next run: each run replaces the branch.
+- **Setting it up:** add a General Translation key that can upload, translate and download as the `GT_API_KEY` repository secret, and the project's ID as the `GT_PROJECT_ID` repository variable. Without them the workflow says so and stops. Its pull requests reference `TRANSLATION_ISSUE`, or #170 when that variable isn't set.
+- **Locally:** with Node.js and the same key, run `npm ci --prefix localisation`, then `GT_API_KEY=... GT_PROJECT_ID=... localisation/node_modules/.bin/gt translate --save-local --omit-config-ids` from the repository root. `--save-local` sends reviewed edits to the translations back first, so a redraft keeps them. `--dry-run` lists the files without sending anything. The CLI's file matching works on Linux and macOS, not Windows: use WSL there.
+- **Reviewing:** every draft is reviewed before merging. `localisation/glossary.csv` records how each language treats common network terms; a row that reads the same in every language, such as LibreNMS, SNMP, PoE, VLAN, Unimus and Graylog, stays in English, and `StringsResourceTests` checks that every translation keeps it. Add new terms to the General Translation project's glossary too.
+- **Adding a language:** add it to `InterfaceLanguages.Supported`, to `locales` in `gt.config.json`, as a column in the glossary and to the plural rules in `Plurals.Category` if CLDR gives it different ones. Run the workflow, review the new file and add the language to the release notes.
+
+Desktop and Mobile use the same `gt.config.json` settings and glossary for their own resources, and the same English fallback: a key missing from a translation shows the English.
+
 ## Builds and releases
 
 Every DashyNMS repository builds the same way.
@@ -99,7 +111,7 @@ Dependabot uses `build(deps): ...` for every ecosystem. Authenticated Dependabot
 The same standard as every DashyNMS repository: `type(scope): what changes, in plain words`.
 
 - **Types:** `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `revert`.
-- **Scopes:** `api`, `alerting`, `rules`, `sensors`, `graphs`, `dashboard`, `maps`, `services`, `sign-in`, `settings`, `json`, `licences`, `intelligence`, `help`, `demo`, `deps`.
+- **Scopes:** `api`, `alerting`, `rules`, `sensors`, `graphs`, `dashboard`, `maps`, `services`, `sign-in`, `settings`, `json`, `licences`, `intelligence`, `help`, `demo`, `localisation`, `deps`.
 - **The description:** lower-case start, no full stop, under about 72 characters.
 - **Issues:** issue titles use the same form, worded as the result the fix delivers.
 - **PRs:** one issue per PR, squash-merged, with `Closes #NN` for completed work or `Refs #NN` for partial work in the description.

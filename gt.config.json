@@ -1,0 +1,11 @@
+{
+  "defaultLocale": "en-GB",
+  "locales": ["de", "fr", "es", "pt-BR", "pt-PT"],
+  "files": {
+    "resx": {
+      "include": ["src/**/*.resx"],
+      "exclude": ["src/**/*.[locales].resx"],
+      "transform": "*.[locale].resx"
+    }
+  }
+}

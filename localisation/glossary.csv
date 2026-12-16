@@ -1,0 +1,26 @@
+term,de,fr,es,pt-BR,pt-PT,note
+DashyNMS,DashyNMS,DashyNMS,DashyNMS,DashyNMS,DashyNMS,Product name. Never translated.
+LibreNMS,LibreNMS,LibreNMS,LibreNMS,LibreNMS,LibreNMS,Product name. Never translated.
+Unimus,Unimus,Unimus,Unimus,Unimus,Unimus,Product name. Never translated.
+Graylog,Graylog,Graylog,Graylog,Graylog,Graylog,Product name. Never translated.
+SNMP,SNMP,SNMP,SNMP,SNMP,SNMP,Protocol name. Never translated.
+PoE,PoE,PoE,PoE,PoE,PoE,Power over Ethernet. Kept as the abbreviation.
+VLAN,VLAN,VLAN,VLAN,VLAN,VLAN,Kept as the abbreviation.
+MAC,MAC,MAC,MAC,MAC,MAC,A hardware address. Kept as the abbreviation.
+Broadcast,Broadcast,Broadcast,Broadcast,Broadcast,Broadcast,Packet type on a port graph. Network engineers use the English word.
+Multicast,Multicast,Multicast,Multicast,Multicast,Multicast,Packet type on a port graph. Network engineers use the English word.
+OK,OK,OK,OK,OK,OK,The alert severity. Kept as OK.
+alert,Alarm,alerte,alerta,alerta,alerta,A LibreNMS alert raised by a rule.
+warning,Warnung,avertissement,advertencia,aviso,aviso,The alert severity below critical.
+critical,kritisch,critique,crítica,crítico,crítico,The highest alert severity.
+acknowledged,bestätigt,acquittée,reconocida,reconhecido,confirmado,Someone has said they are dealing with an alert.
+recovered,behoben,rétablie,recuperada,recuperado,recuperado,The alert's condition cleared.
+fault,Störung,défaut,fallo,falha,avaria,One thing an alert matched: a port or sensor for example.
+device,Gerät,équipement,dispositivo,dispositivo,equipamento,A monitored network device.
+port,Port,port,puerto,porta,porta,A switch or router interface.
+sensor,Sensor,capteur,sensor,sensor,sensor,A hardware sensor such as a temperature probe.
+discards,verworfen,rejets,descartes,descartes,rejeitados,Packets a port dropped.
+in,Eingang,entrée,entrada,entrada,entrada,Received traffic on a graph legend.
+out,Ausgang,sortie,salida,saída,saída,Sent traffic on a graph legend.
+online,Online,en ligne,en línea,online,ligado,A device that answers.
+offline,Offline,hors ligne,sin conexión,offline,sem ligação,A device that stopped answering.
