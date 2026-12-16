@@ -260,16 +260,19 @@ public interface IPortsApi
     Task<Port?> GetAsync(int portId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// GET /api/v0/ports/{id}?with=statistics - one port's inbound and outbound
-    /// discards (#159), for when the port is opened: one request for one port,
-    /// never part of <see cref="ListForDeviceAsync"/>, whose route can't add
-    /// them. <see cref="PortDiscards.Unreported"/> before LibreNMS has polled
-    /// them, or on a server that doesn't send them; null when the port no
-    /// longer exists. A port this account may not see throws a 403.
-    /// An implementation that doesn't read them says unreported.
+    /// GET /api/v0/ports/{id}?with=statistics - one port as LibreNMS last
+    /// polled it, for when the port is opened (#159, #174): its row, with its
+    /// traffic, unicast and error rates, and its discards, broadcast and
+    /// multicast both ways. One request for one port, never part of
+    /// <see cref="ListForDeviceAsync"/>, whose route can't add them. The
+    /// counters are <see cref="PortCounters.Unreported"/> before LibreNMS has
+    /// polled them, or on a server that doesn't send them; null when the port
+    /// no longer exists. A port this account may not see throws a 403.
+    /// An implementation that doesn't read the counters returns
+    /// <see cref="GetAsync"/>'s row with them unreported.
     /// </summary>
-    Task<PortDiscards?> GetDiscardsAsync(int portId, CancellationToken cancellationToken = default)
-        => Task.FromResult<PortDiscards?>(PortDiscards.Unreported);
+    async Task<PortStatistics?> GetStatisticsAsync(int portId, CancellationToken cancellationToken = default)
+        => await GetAsync(portId, cancellationToken).ConfigureAwait(false) is { } port ? PortStatistics.Unreported(port) : null;
 
     /// <summary>
     /// GET /api/v0/ports/mac/{mac}. Every port whose forwarding table has

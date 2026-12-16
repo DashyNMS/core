@@ -488,18 +488,21 @@ internal sealed class PortsApi : IPortsApi
         return (await _transport.GetCollectionAsync<Port>(url, "port", cancellationToken).ConfigureAwait(false)).FirstOrDefault();
     }
 
-    public async Task<PortDiscards?> GetDiscardsAsync(int portId, CancellationToken cancellationToken = default)
+    public async Task<PortStatistics?> GetStatisticsAsync(int portId, CancellationToken cancellationToken = default)
     {
         // The single-port route is the only one that takes with=statistics;
         // the device's port list accepts only with=vlans.
         var url = "ports/" + portId.ToString(CultureInfo.InvariantCulture) + "?with=statistics";
-        var ports = await _transport.GetCollectionAsync<PortWithStatistics>(url, "port", cancellationToken).ConfigureAwait(false);
-        if (ports.Count == 0)
+
+        // Parsed as part of the transport's own read, so a row that can't be read
+        // fails that request rather than one already counted as a success.
+        var rows = await _transport.GetCollectionAsync<PortRowWithStatistics>(url, "port", cancellationToken).ConfigureAwait(false);
+        if (rows.Count == 0)
         {
             return null;
         }
 
-        return ports[0].Statistics?.FirstOrDefault()?.ToDiscards() ?? PortDiscards.Unreported;
+        return rows[0].Statistics?.ToStatistics(rows[0].Port) ?? PortStatistics.Unreported(rows[0].Port);
     }
 
     public async Task<IReadOnlyList<Port>> FindByLearnedMacAsync(string mac, CancellationToken cancellationToken = default)

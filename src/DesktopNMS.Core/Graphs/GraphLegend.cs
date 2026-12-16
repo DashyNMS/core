@@ -70,12 +70,12 @@ public static class GraphLegend
 
     /// <summary>
     /// As <see cref="ForPort(string, IReadOnlyList{string}, Port)"/>, with the
-    /// discard rates too when the port's <paramref name="discards"/> have been
-    /// read (#159) - "–" where they weren't reported or the counter was reset.
-    /// PoE series have no current value: LibreNMS's API reports per-port power
-    /// only as the graph.
+    /// discard, broadcast and multicast rates too when the port's
+    /// <paramref name="statistics"/> have been read (#159, #174) - "–" where
+    /// they weren't reported or the counter was reset. PoE series have no
+    /// current value: LibreNMS's API reports per-port power only as the graph.
     /// </summary>
-    public static IReadOnlyList<GraphLegendEntry> ForPort(string graphType, IReadOnlyList<string> names, Port port, PortDiscards? discards)
+    public static IReadOnlyList<GraphLegendEntry> ForPort(string graphType, IReadOnlyList<string> names, Port port, PortStatistics? statistics)
         => names.Select(name => new GraphLegendEntry(name, null, (graphType, name) switch
         {
             ("port_bits", "In") => Format(port.IfInOctetsRate, v => FormatRate(v * 8)),
@@ -84,8 +84,12 @@ public static class GraphLegend
             ("port_upkts", "Out") => Format(port.IfOutUcastPktsRate, FormatPerSecond),
             ("port_errors", "Errors in") => Format(port.IfInErrorsRate, FormatPerSecond),
             ("port_errors", "Errors out") => Format(port.IfOutErrorsRate, FormatPerSecond),
-            ("port_errors", "Discards in") when discards is not null => Format(discards.In.PerSecond, FormatPerSecond),
-            ("port_errors", "Discards out") when discards is not null => Format(discards.Out.PerSecond, FormatPerSecond),
+            ("port_errors", "Discards in") when statistics is not null => Format(statistics.Discards.In.PerSecond, FormatPerSecond),
+            ("port_errors", "Discards out") when statistics is not null => Format(statistics.Discards.Out.PerSecond, FormatPerSecond),
+            ("port_nupkts", "Broadcast in") when statistics is not null => Format(statistics.Broadcast.In.PerSecond, FormatPerSecond),
+            ("port_nupkts", "Broadcast out") when statistics is not null => Format(statistics.Broadcast.Out.PerSecond, FormatPerSecond),
+            ("port_nupkts", "Multicast in") when statistics is not null => Format(statistics.Multicast.In.PerSecond, FormatPerSecond),
+            ("port_nupkts", "Multicast out") when statistics is not null => Format(statistics.Multicast.Out.PerSecond, FormatPerSecond),
             _ => null,
         })).ToList();
 
