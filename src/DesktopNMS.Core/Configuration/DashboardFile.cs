@@ -45,10 +45,10 @@ public static class DashboardFile
         var file = new Envelope
         {
             Format = Format,
-            Version = dashboard.IsCustomMap ? CurrentVersion : GridVersion,
+            Version = string.IsNullOrWhiteSpace(dashboard.CustomMapId) ? GridVersion : CurrentVersion,
             Name = dashboard.Name,
             Widgets = dashboard.Clone().Widgets,
-            CustomMapId = dashboard.CustomMapId,
+            CustomMapId = string.IsNullOrWhiteSpace(dashboard.CustomMapId) ? null : dashboard.CustomMapId.Trim(),
         };
         return JsonSerializer.Serialize(file, Options);
     }

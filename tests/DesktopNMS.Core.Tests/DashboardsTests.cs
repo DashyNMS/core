@@ -355,6 +355,44 @@ public sealed class DashboardsTests : IDisposable
     }
 
     [Fact]
+    public void A_blank_map_id_is_written_as_a_version_1_grid_dashboard()
+    {
+        var json = JsonNode.Parse(DashboardFile.Write(new DashboardDefinition { Name = "Grid", CustomMapId = "  " }))!;
+
+        Assert.Equal(1, (int)json["version"]!);
+        Assert.Null(json["customMapId"]);
+    }
+
+    [Fact]
+    public void Widgets_are_not_added_to_a_map_dashboard_but_a_port_graph_goes_to_a_grid_one()
+    {
+        var store = Load("""{"defaultDashboardId":"grid","dashboards":[{"id":"grid","widgets":[]},{"id":"map","customMapId":"map1"}]}""");
+        var layout = new DashboardLayoutService(store);
+        layout.Show("map");
+
+        Assert.Throws<InvalidOperationException>(() => layout.AddWidget(DashboardWidgetTypes.Alerts, "Alerts"));
+        Assert.Throws<InvalidOperationException>(() => layout.AddWidgets([new DashboardWidget()]));
+
+        var graph = layout.AddPortGraph(12, "ge-0/0/1", "port_bits", "Uplink");
+
+        Assert.Empty(layout.Current.Widgets);
+        Assert.Equal(graph.Id, Assert.Single(store.Current.Dashboards.Single(d => d.Id == "grid").Widgets).Id);
+    }
+
+    [Fact]
+    public void A_port_graph_with_only_map_dashboards_gets_a_new_grid_dashboard()
+    {
+        var store = Load("""{"dashboards":[{"id":"map","name":"Core","customMapId":"map1"}]}""");
+        var layout = new DashboardLayoutService(store);
+
+        layout.AddPortGraph(12, "ge-0/0/1", "port_bits", "Uplink");
+
+        var grid = Assert.Single(layout.Dashboards, d => !d.IsCustomMap);
+        Assert.Single(grid.Widgets);
+        Assert.Equal(2, Save(store)["dashboards"]!.AsArray().Count);
+    }
+
+    [Fact]
     public void A_custom_map_widget_keeps_its_map_and_display_options()
     {
         var store = Load("""{"dashboards":[{"id":"one","widgets":[]}]}""");

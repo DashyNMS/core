@@ -66,9 +66,15 @@ public interface IDashboardLayoutService
     /// </summary>
     DashboardDefinition ImportDashboard(DashboardDefinition dashboard);
 
+    /// <summary>Adds a widget beside the others where there's room. Throws <see cref="InvalidOperationException"/> while a custom map dashboard is shown.</summary>
     DashboardWidget AddWidget(string widgetType, string title);
 
-    /// <summary>Adds several widgets at the positions they already have, in one save - the welcome card's starter dashboard (#233).</summary>
+    /// <summary>
+    /// Adds several widgets at the positions they already have, in one save -
+    /// the welcome card's starter dashboard (#233). Throws
+    /// <see cref="InvalidOperationException"/> while a custom map dashboard is
+    /// shown, which has no grid to add to.
+    /// </summary>
     void AddWidgets(IEnumerable<DashboardWidget> widgets);
 
     void RemoveWidget(string id);
@@ -111,7 +117,12 @@ public interface IDashboardLayoutService
     /// <summary>Sets a Graph widget's device and graph name (issue #12). Passing a null graphName leaves the device chosen but the graph itself unpicked.</summary>
     void SetGraph(string widgetId, int? deviceId, string? graphName, string? portIfName = null);
 
-    /// <summary>Adds a Graph widget already set to one port's graph (#285), where there's room.</summary>
+    /// <summary>
+    /// Adds a Graph widget already set to one port's graph (#285), where
+    /// there's room. It's asked for from outside the Dashboard, so while a
+    /// custom map dashboard is shown it goes to the default dashboard, or the
+    /// first grid one, or a new one, rather than being refused.
+    /// </summary>
     DashboardWidget AddPortGraph(int deviceId, string ifName, string graphType, string title);
 
     void SetGraphTimeRange(string widgetId, GraphTimeRangePreset preset, DateTime? customFrom, DateTime? customTo);
@@ -329,6 +340,35 @@ public sealed class DashboardLayoutService : IDashboardLayoutService
         return imported;
     }
 
+    /// <summary>A map dashboard keeps no widgets (core#167), so adding one there would look done and then vanish on save.</summary>
+    private void RequireGrid()
+    {
+        if (Current.IsCustomMap)
+        {
+            throw new InvalidOperationException("The dashboard shown is a custom map, which has no widgets. Show a grid dashboard first.");
+        }
+    }
+
+    /// <summary>The shown dashboard when it's a grid, else the default or first grid one, else a new grid dashboard.</summary>
+    private DashboardDefinition GridForAddition()
+    {
+        if (!Current.IsCustomMap)
+        {
+            return Current;
+        }
+
+        var all = AllDashboards;
+        var grid = DefaultDashboard() is { IsCustomMap: false } fallback ? fallback : all.FirstOrDefault(d => !d.IsCustomMap);
+        if (grid is null)
+        {
+            grid = new DashboardDefinition { Name = DashboardDefinition.UniqueName(DashboardDefinition.DefaultName, all) };
+            all.Add(grid);
+            DashboardsChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        return grid;
+    }
+
     private void SaveDashboards()
     {
         _settings.Save();
@@ -337,6 +377,7 @@ public sealed class DashboardLayoutService : IDashboardLayoutService
 
     public void AddWidgets(IEnumerable<DashboardWidget> widgets)
     {
+        RequireGrid();
         CurrentWidgets.AddRange(widgets);
         _settings.Save();
         Changed?.Invoke(this, EventArgs.Empty);
@@ -344,6 +385,7 @@ public sealed class DashboardLayoutService : IDashboardLayoutService
 
     public DashboardWidget AddWidget(string widgetType, string title)
     {
+        RequireGrid();
         var list = CurrentWidgets;
         // Beside the others where there's room (#90) - see DashboardGrid.FindFreeSpot.
         var (column, row) = DashboardGrid.FindFreeSpot(list.Select(GridItem.From), DashboardWidget.DefaultColumnSpan, DashboardWidget.DefaultRowSpan);
@@ -605,7 +647,7 @@ public sealed class DashboardLayoutService : IDashboardLayoutService
 
     public DashboardWidget AddPortGraph(int deviceId, string ifName, string graphType, string title)
     {
-        var list = CurrentWidgets;
+        var list = GridForAddition().Widgets;
         var (column, row) = DashboardGrid.FindFreeSpot(list.Select(GridItem.From), DashboardWidget.DefaultColumnSpan, DashboardWidget.DefaultRowSpan);
 
         var widget = new DashboardWidget
