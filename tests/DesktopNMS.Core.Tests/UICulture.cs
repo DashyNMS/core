@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 namespace DesktopNMS.Core.Tests;
 
@@ -17,4 +18,17 @@ internal sealed class UICulture : IDisposable
     }
 
     public void Dispose() => CultureInfo.CurrentUICulture = _previous;
+
+    /// <summary>
+    /// Core's text follows the interface language (#169), and most tests
+    /// check its English. So every test starts in British English, whatever
+    /// language the machine running them is set to.
+    /// </summary>
+    [ModuleInitializer]
+    internal static void StartInEnglish()
+    {
+        var english = CultureInfo.GetCultureInfo("en-GB");
+        CultureInfo.DefaultThreadCurrentUICulture = english;
+        CultureInfo.CurrentUICulture = english;
+    }
 }

@@ -62,9 +62,11 @@ public static class InterfaceLanguages
     // "pt" on its own, gets Brazilian Portuguese, which has the most speakers.
     private static readonly HashSet<string> EuropeanPortugueseRegions = new(StringComparer.OrdinalIgnoreCase) { "PT", "AO", "MZ" };
 
-    // A language subtag, then subtags of up to eight letters or digits: enough
-    // to reject a damaged value without judging every registered subtag.
-    private static readonly Regex WellFormed = new("^[a-z]{2,3}(-[a-z0-9]{1,8})*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    // A language subtag, then subtags of two to eight letters or digits, where
+    // a one-character singleton ("x" for private use, or an extension) must
+    // be followed by at least one: enough to reject a damaged value such as
+    // "de-x" without judging every registered subtag.
+    private static readonly Regex WellFormed = new("^[a-z]{2,3}(-[a-z0-9]{2,8}|-[a-z0-9](-[a-z0-9]{1,8})+)*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>The supported language with exactly this tag, ignoring case; null for anything else.</summary>
     public static InterfaceLanguage? Find(string? tag)
@@ -161,7 +163,14 @@ public static class InterfaceLanguages
         return WellFormed.IsMatch(tag) ? tag : null;
     }
 
-    // The region after the language and an optional script: "pt-Latn-AO" → "AO", "es-419" → "419".
+    // The region straight after the language and an optional script: "pt-Latn-AO" → "AO",
+    // "es-419" → "419". Anything later, such as private use in "pt-x-PT", is no region.
     private static string? RegionOf(string[] subtags)
-        => subtags.Skip(1).FirstOrDefault(s => s.Length == 2 && s.All(char.IsAsciiLetter) || s.Length == 3 && s.All(char.IsAsciiDigit));
+    {
+        var index = subtags.Length > 1 && subtags[1].Length == 4 && subtags[1].All(char.IsAsciiLetter) ? 2 : 1;
+        var candidate = index < subtags.Length ? subtags[index] : null;
+        return candidate is not null && (candidate.Length == 2 && candidate.All(char.IsAsciiLetter) || candidate.Length == 3 && candidate.All(char.IsAsciiDigit))
+            ? candidate
+            : null;
+    }
 }

@@ -55,6 +55,10 @@ public sealed class InterfaceLanguagesTests
     [InlineData("pt-CV", "pt-BR")]
     [InlineData("pt-Latn-AO", "pt-PT")]
     [InlineData("PT-pt", "pt-PT")]
+    [InlineData("pt-x-PT", "pt-BR")]
+    [InlineData("pt-PT-x-example", "pt-PT")]
+    [InlineData("de-x-example", "de")]
+    [InlineData("de-u-co-phonebk", "de")]
     [InlineData("zh-Hans-CN", "en-GB")]
     [InlineData("it-IT", "en-GB")]
     public void One_preferred_language_resolves_like_Chrome(string preferred, string expected)
@@ -91,6 +95,9 @@ public sealed class InterfaceLanguagesTests
     [InlineData("12-34")]
     [InlineData("de--DE")]
     [InlineData("de DE")]
+    [InlineData("de-x")]
+    [InlineData("de-x-")]
+    [InlineData("de-u")]
     [InlineData("a-very-long-subtag-indeed")]
     [InlineData("english")]
     public void Entries_that_are_not_language_tags_are_skipped(string? junk)
