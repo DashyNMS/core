@@ -18,6 +18,11 @@
     <None Include="Fixtures\**\*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- Core's interface text, checked key by key against the English (#169). -->
+  <ItemGroup>
+    <None Include="..\..\src\DesktopNMS.Core\Localisation\*.resx" Link="Localisation\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\DesktopNMS.Core\DesktopNMS.Core.csproj" />
   </ItemGroup>

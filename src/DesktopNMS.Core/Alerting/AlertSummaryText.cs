@@ -1,3 +1,4 @@
+using DesktopNMS.Core.Localisation;
 using DesktopNMS.Core.Models;
 
 namespace DesktopNMS.Core.Alerting;
@@ -9,7 +10,7 @@ public sealed record AlertSummaryItem(AlertSeverity Severity, string Device, str
 /// The text of the notification shown when several alerts arrive in one
 /// poll: "3 new critical alerts", the worst one ("core-sw-02 — High
 /// temperature"), then "+2 more", with "in Rack 3" when they all share a
-/// location.
+/// location. The text is in the current interface language (#169).
 /// </summary>
 public static class AlertSummaryText
 {
@@ -19,17 +20,19 @@ public static class AlertSummaryText
 
         if (problems.Count == 0)
         {
-            return ("Alert updates", "See DashyNMS for details.", null);
+            return (Strings.AlertUpdates_Title, Strings.AlertUpdates_Body, null);
         }
 
+        // A whole title per severity, as other languages inflect the words around it.
         var severities = problems.Select(p => p.Severity).Distinct().ToList();
-        var kind = severities.Count == 1 && severities[0] is AlertSeverity.Critical or AlertSeverity.Warning
-            ? severities[0].ToDisplayString().ToLowerInvariant() + " "
-            : string.Empty;
+        var stem = severities.Count != 1 ? "NewAlerts" : severities[0] switch
+        {
+            AlertSeverity.Critical => "NewCriticalAlerts",
+            AlertSeverity.Warning => "NewWarningAlerts",
+            _ => "NewAlerts",
+        };
 
-        var title = problems.Count == 1
-            ? $"1 new {kind}alert"
-            : $"{problems.Count} new {kind}alerts";
+        var title = CoreText.Plural(stem, problems.Count);
 
         // The worst first; among equals, the order they arrived in.
         var lead = problems
@@ -38,7 +41,7 @@ public static class AlertSummaryText
             .ThenBy(x => x.index)
             .First().p;
 
-        var body = string.IsNullOrWhiteSpace(lead.Rule) ? lead.Device : $"{lead.Device} — {lead.Rule}";
+        var body = string.IsNullOrWhiteSpace(lead.Rule) ? lead.Device : CoreText.Format(Strings.DeviceAndRule, lead.Device, lead.Rule);
 
         if (problems.Count == 1)
         {
@@ -46,8 +49,9 @@ public static class AlertSummaryText
         }
 
         var locations = problems.Select(p => p.Location?.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var where = locations.Count == 1 && !string.IsNullOrWhiteSpace(locations[0]) ? $" in {locations[0]}" : string.Empty;
-
-        return (title, body, $"+{problems.Count - 1} more{where}");
+        var more = problems.Count - 1;
+        return (title, body, locations.Count == 1 && !string.IsNullOrWhiteSpace(locations[0])
+            ? CoreText.Plural("MoreAlertsIn", more, locations[0])
+            : CoreText.Plural("MoreAlerts", more));
     }
 }

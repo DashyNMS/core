@@ -24,6 +24,20 @@ CI runs the tests on Windows, macOS and Linux. Mark a test that only holds on on
 | `scripts/` | What the workflows run |
 | `docs/` | This guide, and the notes for each version in `docs/releases` |
 
+## Interface text and translations
+
+Core's own interface text is in `src/DesktopNMS.Core/Localisation/Strings.resx`, in British English. Each translation is a `Strings.<locale>.resx` beside it, built into a satellite assembly (`<locale>/DesktopNMS.Core.resources.dll`) that the package carries. The build generates the `Strings` class from the English file, so code uses `Strings.Severity_Critical` rather than a key in quotes.
+
+The interface is translated into German (`de`), French (`fr`), Spanish (`es`), Brazilian Portuguese (`pt-BR`) and European Portuguese (`pt-PT`); `InterfaceLanguages.Supported` lists them. Neither Portuguese variant goes in the neutral `pt` slot, so one variant's wording never fills the other's gaps.
+
+- **Adding text:** add the entry to `Strings.resx` with a `<comment>` saying where it's shown and any length limit, and give every translation the same key. Use numbered placeholders (`{0}`), and keep a whole sentence in one entry: other languages order and inflect words differently.
+- **Counts:** a counted message is a set of keys sharing a stem: `NewAlerts_one` and `NewAlerts_other`, and `NewAlerts_many` where a language's CLDR rules use it (French, Spanish and Portuguese for exact millions). `Plurals.Format` chooses the form with the count as `{0}`; a missing `_many` falls back to `_other`.
+- **Fallback:** a key missing from a translation shows the English. A raw key is never shown.
+- **Checks:** `StringsResourceTests` fails for a key missing from a translation, an extra key, a changed placeholder, a missing plural form, an empty value or an English entry without a comment.
+- **What stays English:** API values, persisted keys, protocol values, graph series identities (`GraphLegendEntry.Name`), log text such as `AlertNotificationPlan.SuppressionReason`, and CSV export headings, which stay machine-readable. Text from the network, such as device names, rule names and sensor descriptions, is never translated.
+
+Only the interface language follows the user's choice. Apps call `InterfaceLanguages.Apply` before building the interface, which sets `CurrentUICulture`; `CurrentCulture` stays on the OS regional format for numbers, dates and times.
+
 ## Builds and releases
 
 Every DashyNMS repository builds the same way.

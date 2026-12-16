@@ -1,0 +1,295 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Severity_Critical" xml:space="preserve">
+    <value>Crítico</value>
+    <comment>An alert's severity, shown in alert lists and badges. One word.</comment>
+  </data>
+  <data name="Severity_Warning" xml:space="preserve">
+    <value>Aviso</value>
+    <comment>An alert's severity, shown in alert lists and badges. One word.</comment>
+  </data>
+  <data name="Severity_Ok" xml:space="preserve">
+    <value>OK</value>
+    <comment>An alert's severity when all is well, shown in alert lists. One short word.</comment>
+  </data>
+  <data name="Severity_Unknown" xml:space="preserve">
+    <value>Desconhecido</value>
+    <comment>An alert whose severity LibreNMS didn't give. One word.</comment>
+  </data>
+  <data name="AlertState_Recovered" xml:space="preserve">
+    <value>Recuperado</value>
+    <comment>An alert's state: the condition cleared. One or two words.</comment>
+  </data>
+  <data name="AlertState_Active" xml:space="preserve">
+    <value>Ativo</value>
+    <comment>An alert's state: the condition is happening now. One or two words.</comment>
+  </data>
+  <data name="AlertState_Acknowledged" xml:space="preserve">
+    <value>Reconhecido</value>
+    <comment>An alert's state: someone has said they are dealing with it. One or two words.</comment>
+  </data>
+  <data name="AlertState_Worse" xml:space="preserve">
+    <value>Piorou</value>
+    <comment>An alert's state: the condition got worse since it was raised. One or two words.</comment>
+  </data>
+  <data name="AlertState_Better" xml:space="preserve">
+    <value>Melhorou</value>
+    <comment>An alert's state: the condition got better but hasn't cleared. One or two words.</comment>
+  </data>
+  <data name="AlertState_Unknown" xml:space="preserve">
+    <value>Desconhecido</value>
+    <comment>An alert state LibreNMS didn't give. One word.</comment>
+  </data>
+  <data name="DeviceState_Up" xml:space="preserve">
+    <value>Online</value>
+    <comment>A monitored network device's status: it answers. One short word.</comment>
+  </data>
+  <data name="DeviceState_Down" xml:space="preserve">
+    <value>Offline</value>
+    <comment>A monitored network device's status: it stopped answering. One short word.</comment>
+  </data>
+  <data name="DeviceState_Disabled" xml:space="preserve">
+    <value>Desativado</value>
+    <comment>A device the LibreNMS administrator turned monitoring off for. One word.</comment>
+  </data>
+  <data name="DeviceState_Ignored" xml:space="preserve">
+    <value>Ignorado</value>
+    <comment>A device whose alerts LibreNMS ignores. One word.</comment>
+  </data>
+  <data name="DeviceState_Maintenance" xml:space="preserve">
+    <value>Manutenção</value>
+    <comment>A device in a maintenance window, so its alerts are held back. One word.</comment>
+  </data>
+  <data name="DeviceState_Unknown" xml:space="preserve">
+    <value>Desconhecido</value>
+    <comment>A device whose status isn't known yet. One word.</comment>
+  </data>
+  <data name="NotificationTitle_Critical" xml:space="preserve">
+    <value>Crítico: {0}</value>
+    <comment>Notification title; keep it short, as phones cut titles at about 40 characters. A new critical alert. {0} is the device name.</comment>
+  </data>
+  <data name="NotificationTitle_CriticalAgain" xml:space="preserve">
+    <value>Crítico novamente: {0}</value>
+    <comment>Notification title; keep it short, as phones cut titles at about 40 characters. A critical alert that had cleared came back. {0} is the device name.</comment>
+  </data>
+  <data name="NotificationTitle_Warning" xml:space="preserve">
+    <value>Aviso: {0}</value>
+    <comment>Notification title; keep it short, as phones cut titles at about 40 characters. A new warning alert. {0} is the device name.</comment>
+  </data>
+  <data name="NotificationTitle_WarningAgain" xml:space="preserve">
+    <value>Aviso novamente: {0}</value>
+    <comment>Notification title; keep it short, as phones cut titles at about 40 characters. A warning alert that had cleared came back. {0} is the device name.</comment>
+  </data>
+  <data name="NotificationTitle_Ok" xml:space="preserve">
+    <value>OK: {0}</value>
+    <comment>Notification title; keep it short, as phones cut titles at about 40 characters. A new alert of OK severity. {0} is the device name.</comment>
+  </data>
+  <data name="NotificationTitle_OkAgain" xml:space="preserve">
+    <value>OK novamente: {0}</value>
+    <comment>Notification title; keep it short, as phones cut titles at about 40 characters. An OK-severity alert that had cleared came back. {0} is the device name.</comment>
+  </data>
+  <data name="NotificationTitle_Unknown" xml:space="preserve">
+    <value>Desconhecido: {0}</value>
+    <comment>Notification title; keep it short, as phones cut titles at about 40 characters. A new alert whose severity isn't known. {0} is the device name.</comment>
+  </data>
+  <data name="NotificationTitle_UnknownAgain" xml:space="preserve">
+    <value>Desconhecido novamente: {0}</value>
+    <comment>Notification title; keep it short, as phones cut titles at about 40 characters. An alert of unknown severity that had cleared came back. {0} is the device name.</comment>
+  </data>
+  <data name="NotificationTitle_Recovered" xml:space="preserve">
+    <value>Recuperado: {0}</value>
+    <comment>Notification title; keep it short, as phones cut titles at about 40 characters. The alert's condition cleared. {0} is the device name.</comment>
+  </data>
+  <data name="NotificationTitle_Acknowledged" xml:space="preserve">
+    <value>Reconhecido: {0}</value>
+    <comment>Notification title; keep it short, as phones cut titles at about 40 characters. Someone acknowledged the alert. {0} is the device name.</comment>
+  </data>
+  <data name="NotificationTitle_Unacknowledged" xml:space="preserve">
+    <value>Reconhecimento removido: {0}</value>
+    <comment>Notification title; keep it short, as phones cut titles at about 40 characters. An acknowledgement was taken back. {0} is the device name.</comment>
+  </data>
+  <data name="NotificationDetail_MoreFaults_one" xml:space="preserve">
+    <value>mais {0} falha</value>
+    <comment>Notification detail when an alert gains faults (the things it matched, such as ports or sensors). Comes first in a comma-separated line. {0} is the count.</comment>
+  </data>
+  <data name="NotificationDetail_MoreFaults_other" xml:space="preserve">
+    <value>mais {0} falhas</value>
+    <comment>Notification detail when an alert gains faults (the things it matched, such as ports or sensors). Comes first in a comma-separated line. {0} is the count.</comment>
+  </data>
+  <data name="NotificationDetail_Cleared_one" xml:space="preserve">
+    <value>{0} resolvida</value>
+    <comment>Notification detail: how many of an alert's faults cleared, in a comma-separated line. {0} is the count.</comment>
+  </data>
+  <data name="NotificationDetail_Cleared_other" xml:space="preserve">
+    <value>{0} resolvidas</value>
+    <comment>Notification detail: how many of an alert's faults cleared, in a comma-separated line. {0} is the count.</comment>
+  </data>
+  <data name="NotificationDetail_Open_one" xml:space="preserve">
+    <value>{0} aberta</value>
+    <comment>Notification detail: how many of an alert's faults are still open. Last in a comma-separated line. {0} is the count.</comment>
+  </data>
+  <data name="NotificationDetail_Open_other" xml:space="preserve">
+    <value>{0} abertas</value>
+    <comment>Notification detail: how many of an alert's faults are still open. Last in a comma-separated line. {0} is the count.</comment>
+  </data>
+  <data name="NotificationDetail_AllCleared" xml:space="preserve">
+    <value>Todas as {0} falhas foram resolvidas</value>
+    <comment>Notification detail when every one of an alert's faults cleared. {0} is the count, always 2 or more.</comment>
+  </data>
+  <data name="NotificationDetail_Faults" xml:space="preserve">
+    <value>{0} falhas</value>
+    <comment>Notification detail: how many faults an alert has. {0} is the count, always 2 or more.</comment>
+  </data>
+  <data name="NotificationDetail_TwoNames" xml:space="preserve">
+    <value>{0} e {1}</value>
+    <comment>Notification detail naming an alert's two faults, such as two ports. {0} and {1} are names from the network.</comment>
+  </data>
+  <data name="NotificationDetail_NamesAndMore_one" xml:space="preserve">
+    <value>{1} e mais {0}</value>
+    <comment>Notification detail naming an alert's first faults. {1} is two names joined by a comma, and {0} is how many more there are.</comment>
+  </data>
+  <data name="NotificationDetail_NamesAndMore_other" xml:space="preserve">
+    <value>{1} e mais {0}</value>
+    <comment>Notification detail naming an alert's first faults. {1} is two names joined by a comma, and {0} is how many more there are.</comment>
+  </data>
+  <data name="AlertUpdates_one" xml:space="preserve">
+    <value>{0} atualização de alertas</value>
+    <comment>Notification title when several alerts changed but none is a new problem. {0} is the count.</comment>
+  </data>
+  <data name="AlertUpdates_other" xml:space="preserve">
+    <value>{0} atualizações de alertas</value>
+    <comment>Notification title when several alerts changed but none is a new problem. {0} is the count.</comment>
+  </data>
+  <data name="AlertUpdates_Title" xml:space="preserve">
+    <value>Atualizações de alertas</value>
+    <comment>Notification title when alerts changed, without a count.</comment>
+  </data>
+  <data name="AlertUpdates_Body" xml:space="preserve">
+    <value>Veja os detalhes no DashyNMS.</value>
+    <comment>Notification text under a title saying alerts changed. DashyNMS is the product name.</comment>
+  </data>
+  <data name="NewAlerts_one" xml:space="preserve">
+    <value>{0} novo alerta</value>
+    <comment>Summary notification title when several alerts of different severities arrive at once. {0} is the count.</comment>
+  </data>
+  <data name="NewAlerts_other" xml:space="preserve">
+    <value>{0} novos alertas</value>
+    <comment>Summary notification title when several alerts of different severities arrive at once. {0} is the count.</comment>
+  </data>
+  <data name="NewCriticalAlerts_one" xml:space="preserve">
+    <value>{0} novo alerta crítico</value>
+    <comment>Summary notification title when several critical alerts arrive at once. {0} is the count.</comment>
+  </data>
+  <data name="NewCriticalAlerts_other" xml:space="preserve">
+    <value>{0} novos alertas críticos</value>
+    <comment>Summary notification title when several critical alerts arrive at once. {0} is the count.</comment>
+  </data>
+  <data name="NewWarningAlerts_one" xml:space="preserve">
+    <value>{0} novo aviso</value>
+    <comment>Summary notification title when several warning alerts arrive at once. {0} is the count.</comment>
+  </data>
+  <data name="NewWarningAlerts_other" xml:space="preserve">
+    <value>{0} novos avisos</value>
+    <comment>Summary notification title when several warning alerts arrive at once. {0} is the count.</comment>
+  </data>
+  <data name="DeviceAndRule" xml:space="preserve">
+    <value>{0} — {1}</value>
+    <comment>Summary notification text naming the worst new alert. {0} is the device name and {1} the alert rule's name, both from the network.</comment>
+  </data>
+  <data name="MoreAlerts_one" xml:space="preserve">
+    <value>+{0} outro</value>
+    <comment>Summary notification detail: how many other new alerts there are. {0} is the count.</comment>
+  </data>
+  <data name="MoreAlerts_other" xml:space="preserve">
+    <value>+{0} outros</value>
+    <comment>Summary notification detail: how many other new alerts there are. {0} is the count.</comment>
+  </data>
+  <data name="MoreAlertsIn_one" xml:space="preserve">
+    <value>+{0} outro em {1}</value>
+    <comment>Summary notification detail when every new alert's device is in one place. {0} is the count, and {1} the location's name from the network.</comment>
+  </data>
+  <data name="MoreAlertsIn_other" xml:space="preserve">
+    <value>+{0} outros em {1}</value>
+    <comment>Summary notification detail when every new alert's device is in one place. {0} is the count, and {1} the location's name from the network.</comment>
+  </data>
+  <data name="GraphSeries_In" xml:space="preserve">
+    <value>Entrada</value>
+    <comment>Graph legend label: traffic or packets received. One short word, as the legend is narrow.</comment>
+  </data>
+  <data name="GraphSeries_Out" xml:space="preserve">
+    <value>Saída</value>
+    <comment>Graph legend label: traffic or packets sent. One short word, as the legend is narrow.</comment>
+  </data>
+  <data name="GraphSeries_ErrorsIn" xml:space="preserve">
+    <value>Erros entrada</value>
+    <comment>Graph legend label: errors receiving on a network port. At most about 16 characters.</comment>
+  </data>
+  <data name="GraphSeries_ErrorsOut" xml:space="preserve">
+    <value>Erros saída</value>
+    <comment>Graph legend label: errors sending on a network port. At most about 16 characters.</comment>
+  </data>
+  <data name="GraphSeries_DiscardsIn" xml:space="preserve">
+    <value>Descartes entrada</value>
+    <comment>Graph legend label: received packets a network port dropped. At most about 16 characters.</comment>
+  </data>
+  <data name="GraphSeries_DiscardsOut" xml:space="preserve">
+    <value>Descartes saída</value>
+    <comment>Graph legend label: packets a network port dropped instead of sending. At most about 16 characters.</comment>
+  </data>
+  <data name="GraphSeries_BroadcastIn" xml:space="preserve">
+    <value>Broadcast entrada</value>
+    <comment>Graph legend label: broadcast packets received on a network port. At most about 16 characters.</comment>
+  </data>
+  <data name="GraphSeries_BroadcastOut" xml:space="preserve">
+    <value>Broadcast saída</value>
+    <comment>Graph legend label: broadcast packets sent on a network port. At most about 16 characters.</comment>
+  </data>
+  <data name="GraphSeries_MulticastIn" xml:space="preserve">
+    <value>Multicast entrada</value>
+    <comment>Graph legend label: multicast packets received on a network port. At most about 16 characters.</comment>
+  </data>
+  <data name="GraphSeries_MulticastOut" xml:space="preserve">
+    <value>Multicast saída</value>
+    <comment>Graph legend label: multicast packets sent on a network port. At most about 16 characters.</comment>
+  </data>
+  <data name="GraphSeries_Consumption" xml:space="preserve">
+    <value>Consumo</value>
+    <comment>Graph legend label: the power a PoE (Power over Ethernet) port draws now, in watts. At most about 16 characters.</comment>
+  </data>
+  <data name="GraphSeries_Peak" xml:space="preserve">
+    <value>Pico</value>
+    <comment>Graph legend label: the most power a PoE port has drawn, in watts. At most about 16 characters.</comment>
+  </data>
+  <data name="GraphSeries_Allocated" xml:space="preserve">
+    <value>Alocada</value>
+    <comment>Graph legend label: the power the switch has set aside for a PoE port, in watts. At most about 16 characters.</comment>
+  </data>
+  <data name="GraphSeries_Available" xml:space="preserve">
+    <value>Disponível</value>
+    <comment>Graph legend label: the most power a PoE port can be given, in watts. At most about 16 characters.</comment>
+  </data>
+  <data name="GraphLegend_Sensor" xml:space="preserve">
+    <value>Sensor {0}</value>
+    <comment>Graph legend label for a sensor without a description. {0} is its number.</comment>
+  </data>
+  <data name="GraphLegend_Processor" xml:space="preserve">
+    <value>Processador {0}</value>
+    <comment>Graph legend label for a processor (CPU) without a description. {0} is its number.</comment>
+  </data>
+  <data name="GraphLegend_Incomplete" xml:space="preserve">
+    <value>{0} (incompleto)</value>
+    <comment>A device's total traffic when some ports didn't report, so the real total is higher. {0} is a rate such as '1.2 Mb/s'.</comment>
+  </data>
+</root>

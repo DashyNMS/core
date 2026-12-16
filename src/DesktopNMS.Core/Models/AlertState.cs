@@ -1,3 +1,5 @@
+using DesktopNMS.Core.Localisation;
+
 namespace DesktopNMS.Core.Models;
 
 /// <summary>
@@ -33,13 +35,14 @@ public static class AlertStateExtensions
         _ => AlertState.Active,
     };
 
+    /// <summary>The state as the interface shows it, in the current interface language (#169) - not for logs or matching.</summary>
     public static string ToDisplayString(this AlertState state) => state switch
     {
-        AlertState.Recovered => "Recovered",
-        AlertState.Active => "Active",
-        AlertState.Acknowledged => "Acknowledged",
-        AlertState.Worse => "Worsened",
-        AlertState.Better => "Improved",
-        _ => "Unknown",
+        AlertState.Recovered => Strings.AlertState_Recovered,
+        AlertState.Active => Strings.AlertState_Active,
+        AlertState.Acknowledged => Strings.AlertState_Acknowledged,
+        AlertState.Worse => Strings.AlertState_Worse,
+        AlertState.Better => Strings.AlertState_Better,
+        _ => Strings.AlertState_Unknown,
     };
 }

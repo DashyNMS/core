@@ -1,3 +1,5 @@
+using DesktopNMS.Core.Localisation;
+
 namespace DesktopNMS.Core.Models;
 
 /// <summary>
@@ -34,12 +36,17 @@ public static class AlertSeverityExtensions
         _ => null,
     };
 
+    /// <summary>
+    /// The severity as the interface shows it, in the current interface
+    /// language (#169). Not for logs, API requests or matching: use
+    /// <see cref="ToApiValue"/> there, which never changes with the language.
+    /// </summary>
     public static string ToDisplayString(this AlertSeverity severity) => severity switch
     {
-        AlertSeverity.Critical => "Critical",
-        AlertSeverity.Warning => "Warning",
-        AlertSeverity.Ok => "OK",
-        _ => "Unknown",
+        AlertSeverity.Critical => Strings.Severity_Critical,
+        AlertSeverity.Warning => Strings.Severity_Warning,
+        AlertSeverity.Ok => Strings.Severity_Ok,
+        _ => Strings.Severity_Unknown,
     };
 
     /// <summary>Higher is more urgent; used for sorting.</summary>
