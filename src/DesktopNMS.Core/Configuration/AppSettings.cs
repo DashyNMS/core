@@ -1046,6 +1046,9 @@ public sealed class HybridThresholdEvaluator : IThresholdEvaluator
         _ignoreAtOrBelow = ignoreAtOrBelow;
     }
 
+    /// <summary>The bounds <see cref="Evaluate(double)"/> applies after merging, so a caller can say how close a reading is to one (#158).</summary>
+    public ThresholdBounds Bounds => new(_lowCritical, _lowWarning, _highWarning, _highCritical);
+
     public AlertSeverity Evaluate(double value)
     {
         if (!double.IsFinite(value)) return AlertSeverity.Unknown;

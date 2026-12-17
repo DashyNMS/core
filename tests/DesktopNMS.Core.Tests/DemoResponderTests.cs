@@ -40,6 +40,38 @@ public sealed class DemoResponderTests : IDisposable
     }
 
     [Fact]
+    public async Task Example_optics_join_to_their_ports_and_readings()
+    {
+        var devices = await _client.Devices.ListAsync();
+        var sensors = await _client.Sensors.ListAsync();
+        var edge = devices.Single(device => device.Hostname == "edge-rtr-01.example.net");
+
+        var match = Devices.TransceiverModules.Match(
+            edge.DeviceId,
+            (await _client.Devices.GetTransceiversAsync(edge.DeviceId))!,
+            sensors,
+            await _client.Ports.ListForDeviceAsync(edge.DeviceId));
+
+        Assert.Equal(2, match.Modules.Count);
+        Assert.All(match.Modules, module => Assert.True(module.IsLinked));
+        Assert.Equal(new[] { 1, 2, 3, 4 }, match.Modules.Single(module => module.Transceiver.Channels == 4).Lanes);
+        Assert.Empty(match.Unmatched);
+
+        var core02 = devices.Single(device => device.Hostname == "core-sw-02.example.net");
+        var unplaced = Devices.TransceiverModules.Match(
+            core02.DeviceId,
+            (await _client.Devices.GetTransceiversAsync(core02.DeviceId))!,
+            sensors,
+            await _client.Ports.ListForDeviceAsync(core02.DeviceId));
+        Assert.Contains(unplaced.Modules, module => !module.IsLinked);
+
+        var poll = new Services.SensorPollResult { Succeeded = true, Sensors = sensors, CompletedAt = DateTimeOffset.UnixEpoch };
+        var lowLane = Devices.OpticalFleet.Summarise(poll, new Configuration.AppSettings()).Readings[0];
+        Assert.Equal(AlertSeverity.Warning, lowLane.Severity);
+        Assert.Equal(3, lowLane.Lane);
+    }
+
+    [Fact]
     public async Task Every_area_a_demo_shows_has_example_data()
     {
         var devices = await _client.Devices.ListAsync();

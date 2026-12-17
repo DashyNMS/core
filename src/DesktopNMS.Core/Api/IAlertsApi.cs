@@ -129,6 +129,18 @@ public interface IDevicesApi
     Task<IReadOnlyList<InventoryEntry>> GetInventoryAsync(int deviceId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// GET /api/v0/devices/{id}/transceivers - the device's pluggable modules
+    /// (#158), one request when the device is opened, never a fleet sweep.
+    /// LibreNMS lists only the modules on ports this account may see. Null
+    /// when the server has no such route (before LibreNMS 26.x), so an app can
+    /// keep showing ordinary inventory instead; an empty list when it has none.
+    /// Join them to readings with <see cref="Devices.TransceiverModules.Match"/>.
+    /// An implementation that doesn't read them returns null.
+    /// </summary>
+    Task<IReadOnlyList<Transceiver>?> GetTransceiversAsync(int deviceId, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyList<Transceiver>?>(null);
+
+    /// <summary>
     /// GET /api/v0/devices/{id}/wireless-sensors - the device's wireless
     /// readings (#55): AP and client counts on a controller, signal and
     /// noise on a radio link. Empty for anything without a radio.

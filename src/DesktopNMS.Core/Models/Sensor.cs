@@ -72,10 +72,31 @@ public sealed class Sensor
     [JsonPropertyName("lastupdate")]
     public DateTime? LastUpdate { get; set; }
 
+    /// <summary>
+    /// LibreNMS's grouping for the sensor, e.g. "transceiver" for a module's
+    /// optical readings - what <see cref="Devices.TransceiverModules"/> joins on,
+    /// alongside <see cref="EntityPhysicalIndex"/>. Null on servers that don't send it.
+    /// </summary>
+    [JsonPropertyName("group")]
+    [JsonConverter(typeof(DesktopNMS.Core.Json.LooseStringConverter))]
+    public string? Group { get; set; }
+
+    /// <summary>The ENTITY-MIB index of the hardware this reading belongs to, such as a transceiver; null when LibreNMS has none.</summary>
+    [JsonPropertyName("entPhysicalIndex")]
+    public int? EntityPhysicalIndex { get; set; }
+
+    /// <summary>What <see cref="EntityPhysicalIndex"/> refers to when it isn't an inventory row: "ports" means it is the port's ifIndex.</summary>
+    [JsonPropertyName("entPhysicalIndex_measured")]
+    [JsonConverter(typeof(DesktopNMS.Core.Json.LooseStringConverter))]
+    public string? EntityPhysicalIndexMeasured { get; set; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? AdditionalData { get; set; }
 
     public bool HasClass(string sensorClass) => string.Equals(SensorClass, sensorClass, StringComparison.OrdinalIgnoreCase);
 
     public bool IsDbm => HasClass("dbm");
+
+    /// <summary>LibreNMS filed the reading under a transceiver module (its "transceiver" group).</summary>
+    public bool IsTransceiverReading => string.Equals(Group, Devices.TransceiverModules.SensorGroup, StringComparison.OrdinalIgnoreCase);
 }

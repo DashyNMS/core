@@ -456,6 +456,9 @@ internal sealed partial class DemoFleet
             case "ports":
                 return Collection("ports", _ports.Where(p => p.DeviceId == device.Id).Select(PortJson));
 
+            case "transceivers":
+                return Collection("transceivers", Transceivers(device));
+
             case "links":
                 return Collection("links", _links.Where(l => LocalDeviceOf(l) == device.Id));
 
@@ -728,7 +731,7 @@ internal sealed partial class DemoFleet
 
     private void AddSensors()
     {
-        void Sensor(string device, string cls, string descr, double current, double? high, double? highWarn, double? low = null, double? lowWarn = null, bool pin = false)
+        void Sensor(string device, string cls, string descr, double current, double? high, double? highWarn, double? low = null, double? lowWarn = null, bool pin = false, int? module = null)
         {
             var d = Device(device);
             var id = 1000 + _sensors.Count;
@@ -745,6 +748,9 @@ internal sealed partial class DemoFleet
                 sensor_limit_low = low,
                 sensor_limit_low_warn = lowWarn,
                 lastupdate = Stamp(_now.AddMinutes(-1)),
+                group = module is null ? null : "transceiver",
+                entPhysicalIndex = module,
+                entPhysicalIndex_measured = module is null ? null : "ports",
             });
 
             if (pin)
@@ -769,11 +775,27 @@ internal sealed partial class DemoFleet
         Sensor("core-sw-01", "temperature", "PSU 1", 39, 70, 60);
         Sensor("core-sw-01", "temperature", "PSU 2", 41, 70, 60);
 
-        foreach (var name in new[] { "core-sw-01", "core-sw-02", "edge-rtr-01" })
+        // Optics (#158): each module's readings share its ENTITY-MIB index, as
+        // LibreNMS files them. The edge router's QSFP28 has four lanes, one of
+        // them running low.
+        foreach (var (name, port) in new[] { ("core-sw-01", "Te1/1/1"), ("core-sw-02", "Te1/1/1"), ("edge-rtr-01", "xe-0/0/0") })
         {
-            Sensor(name, "dbm", "Te1/1/1 Rx power", -3.1 - Device(name).Id * 0.2, 1, 0, -14, -12.5);
-            Sensor(name, "dbm", "Te1/1/1 Tx power", -2.4, 1, 0, -10, -8);
+            var module = TransceiverIndex(name, port);
+            Sensor(name, "dbm", port + " Rx power", -3.1 - Device(name).Id * 0.2, 1, 0, -14, -12.5, module: module);
+            Sensor(name, "dbm", port + " Tx power", -2.4, 1, 0, -10, -8, module: module);
+            Sensor(name, "current", port + " Tx bias", 0.0071 + Device(name).Id * 0.0001, 0.0131, 0.0125, 0.002, 0.0025, module: module);
+            Sensor(name, "temperature", port + " Module temperature", 34 + Device(name).Id % 5, 78, 73, -8, -3, module: module);
+            Sensor(name, "voltage", port + " Supply voltage", 3.29, 3.63, 3.47, 2.97, 3.13, module: module);
         }
+
+        var qsfp = TransceiverIndex("edge-rtr-01", "et-0/0/0");
+        foreach (var (lane, rx) in new[] { (1, -1.9), (2, -2.3), (3, -11.4), (4, -2.0) })
+        {
+            Sensor("edge-rtr-01", "dbm", $"et-0/0/0 Lane {lane} Rx power", rx, 4.5, 3.5, -14.4, -10.4, module: qsfp);
+            Sensor("edge-rtr-01", "dbm", $"et-0/0/0 Lane {lane} Tx power", 0.4 + lane * 0.1, 4.5, 3.5, -6.5, -4.3, module: qsfp);
+        }
+
+        Sensor("edge-rtr-01", "temperature", "et-0/0/0 Module temperature", 41, 75, 70, -5, 0, module: qsfp);
 
         Sensor("ap-lobby-3", "signal", "Client signal (average)", -79, null, null, -85, -75, pin: true);
         Sensor("ap-floor2-1", "signal", "Client signal (average)", -61, null, null, -85, -75);
@@ -976,6 +998,64 @@ internal sealed partial class DemoFleet
     private ExampleDevice Device(string name) => _devices.First(d => d.Name == name);
 
     private ExamplePort? PortOf(ExampleDevice device, string name) => _ports.FirstOrDefault(p => p.DeviceId == device.Id && p.Name == name);
+
+    /// <summary>A module's ENTITY-MIB index: its port's ifIndex, as several vendors number them.</summary>
+    private int TransceiverIndex(string device, string port) => PortOf(Device(device), port)!.Index;
+
+    /// <summary>
+    /// The example optics (#158): the modules <see cref="AddSensors"/> gives
+    /// readings to, plus one LibreNMS couldn't place in a port and a copper
+    /// SFP without diagnostics.
+    /// </summary>
+    private IEnumerable<object> Transceivers(ExampleDevice device)
+    {
+        object Module(int id, string port, string type, string vendor, string model, int? distance, int? wavelength, string connector, int channels, bool? ddm, bool linked = true)
+        {
+            var p = PortOf(device, port)!;
+            return new
+            {
+                id,
+                device_id = device.Id,
+                port_id = linked ? p.Id : (int?)null,
+                index = p.Index.ToString(CultureInfo.InvariantCulture),
+                entity_physical_index = p.Index,
+                type,
+                vendor,
+                oui = (string?)null,
+                model,
+                revision = "A",
+                serial = $"EXAMPLE{device.Id:D2}{p.Index:D3}",
+                date = "2025-03-14",
+                ddm,
+                encoding = (string?)null,
+                cable = connector == "RJ45" ? "Copper" : wavelength > 1000 ? "SM" : "MM",
+                distance,
+                wavelength,
+                connector,
+                channels,
+            };
+        }
+
+        return device.Name switch
+        {
+            "core-sw-01" => new[]
+            {
+                Module(1, "Te1/1/1", "SFP-10GBase-LR", "Cisco", "SFP-10G-LR", 10000, 1310, "LC", 1, true),
+                Module(2, "Te1/0/4", "SFP-10GBase-T", "Example Optics", "EX-SFP-10G-T", 30, null, "RJ45", 1, null),
+            },
+            "core-sw-02" => new[]
+            {
+                Module(3, "Te1/1/1", "SFP-10GBase-LR", "Cisco", "SFP-10G-LR", 10000, 1310, "LC", 1, true),
+                Module(4, "Te1/1/2", "SFP-10GBase-SR", "Example Optics", "EX-SFP-10G-SR", 300, 850, "LC", 1, null, linked: false),
+            },
+            "edge-rtr-01" => new[]
+            {
+                Module(5, "xe-0/0/0", "SFP+-10G-LR", "Juniper", "SFPP-10GE-LR", 10000, 1310, "LC", 1, true),
+                Module(6, "et-0/0/0", "QSFP28-100G-LR4", "Juniper", "QSFP-100GBASE-LR4", 10000, 1310, "LC", 4, true),
+            },
+            _ => Array.Empty<object>(),
+        };
+    }
 
     private static int Prop(object o, string name) => Convert.ToInt32(o.GetType().GetProperty(name)!.GetValue(o), CultureInfo.InvariantCulture);
 

@@ -1,0 +1,8 @@
+{
+    "status": "ok",
+    "inventory": [
+        { "entPhysical_id": 901, "device_id": 7, "entPhysicalIndex": 1, "entPhysicalContainedIn": 0, "entPhysicalParentRelPos": -1, "entPhysicalClass": "chassis", "entPhysicalName": "Chassis", "entPhysicalDescr": "Example switch", "entPhysicalModelName": "EX-48", "entPhysicalSerialNum": "EXAMPLECHASSIS", "entPhysicalMfgName": "Example", "entPhysicalIsFRU": "false", "ifIndex": null },
+        { "entPhysical_id": 915, "device_id": 7, "entPhysicalIndex": 15, "entPhysicalContainedIn": 1, "entPhysicalParentRelPos": 15, "entPhysicalClass": "module", "entPhysicalName": "1/1/15 transceiver", "entPhysicalDescr": "SFP+ SR", "entPhysicalModelName": "EX-SFP-10G-SR", "entPhysicalSerialNum": "EXAMPLE0715", "entPhysicalMfgName": "Example Optics", "entPhysicalIsFRU": "true", "ifIndex": null },
+        { "entPhysical_id": 916, "device_id": 7, "entPhysicalIndex": 16, "entPhysicalContainedIn": 1, "entPhysicalParentRelPos": 16, "entPhysicalClass": "port", "entPhysicalName": "1/1/16", "entPhysicalDescr": "Port", "entPhysicalModelName": "", "entPhysicalSerialNum": "", "entPhysicalMfgName": "", "entPhysicalIsFRU": "false", "ifIndex": 16 }
+    ]
+}
