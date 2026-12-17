@@ -295,6 +295,16 @@ public class TransceiverTests
         Assert.False(summary.IsStale);
     }
 
+    [Fact]
+    public void A_failed_refresh_with_nothing_kept_is_stale_not_an_empty_fleet()
+    {
+        var summary = OpticalFleet.Summarise(SensorPollResult.Failed("timed out"), new AppSettings());
+
+        Assert.Empty(summary.Readings);
+        Assert.True(summary.IsStale);
+        Assert.False(summary.IsPermissionDenied);
+    }
+
     private static SensorPollResult Poll(IReadOnlyList<Sensor> sensors) => new()
     {
         Succeeded = true,

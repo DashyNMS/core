@@ -22,7 +22,7 @@ public sealed record OpticalReading(Sensor Sensor, AlertSeverity Severity, doubl
 /// <summary>The fleet's optical power readings, worst first, and how much of the fleet they cover.</summary>
 /// <param name="Readings">Critical, then warning, then the rest; within each, least headroom first, and readings without a limit or a value last.</param>
 /// <param name="ObservedAt">When the cached readings were taken.</param>
-/// <param name="IsStale">The last refresh failed and these are the readings from before it.</param>
+/// <param name="IsStale">The last refresh failed: any readings are from before it, and none at all may only mean none were kept, not a fleet without optics.</param>
 /// <param name="IsPermissionDenied">This account may not read sensors at all, so there's nothing to show rather than nothing wrong.</param>
 public sealed record OpticalFleetSummary(
     IReadOnlyList<OpticalReading> Readings,
@@ -67,7 +67,7 @@ public static class OpticalFleet
         }
 
         var readings = Rank(poll.Sensors.Where(s => s is not null && s.IsDbm).Select(s => Evaluate(s, settings)));
-        return new OpticalFleetSummary(readings, poll.ObservedAt, IsStale: !poll.Succeeded && readings.Count > 0, IsPermissionDenied: false);
+        return new OpticalFleetSummary(readings, poll.ObservedAt, IsStale: !poll.Succeeded, IsPermissionDenied: false);
     }
 
     /// <summary>One reading's severity and headroom under the Health tab's dBm rules.</summary>
