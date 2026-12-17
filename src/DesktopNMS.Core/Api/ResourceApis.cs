@@ -272,6 +272,22 @@ internal sealed class DevicesApi : IDevicesApi
         return _transport.GetCollectionAsync<InventoryEntry>(url, "inventory", cancellationToken);
     }
 
+    public async Task<IReadOnlyList<Transceiver>?> GetTransceiversAsync(int deviceId, CancellationToken cancellationToken = default)
+    {
+        var url = "devices/" + deviceId.ToString(CultureInfo.InvariantCulture) + "/transceivers";
+        try
+        {
+            return await _transport.GetCollectionAsync<Transceiver>(url, "transceivers", cancellationToken).ConfigureAwait(false);
+        }
+        catch (LibreNmsApiException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            // A server with the route answers an unknown device with an empty
+            // list, so a 404 means an older one, whose devices/{id}/{type}
+            // graph route took the request ("Invalid Graph").
+            return null;
+        }
+    }
+
     public Task<IReadOnlyList<WirelessSensor>> GetWirelessSensorsAsync(int deviceId, CancellationToken cancellationToken = default)
     {
         var url = "devices/" + deviceId.ToString(CultureInfo.InvariantCulture) + "/wireless-sensors";

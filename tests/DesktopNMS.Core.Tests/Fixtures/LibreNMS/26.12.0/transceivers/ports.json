@@ -1,0 +1,9 @@
+{
+    "status": "ok",
+    "ports": [
+        { "port_id": 1015, "device_id": 7, "ifIndex": 15, "ifName": "1/1/15", "ifOperStatus": "up", "ifAdminStatus": "up" },
+        { "port_id": 1049, "device_id": 7, "ifIndex": 49, "ifName": "1/1/49", "ifOperStatus": "up", "ifAdminStatus": "up" },
+        { "port_id": 1003, "device_id": 7, "ifIndex": 3, "ifName": "1/1/3", "ifOperStatus": "down", "ifAdminStatus": "up" },
+        { "port_id": 1004, "device_id": 7, "ifIndex": 4, "ifName": "1/1/4", "ifOperStatus": "down", "ifAdminStatus": "up" }
+    ]
+}
