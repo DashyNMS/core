@@ -42,7 +42,9 @@ public sealed record DeviceAdvisoryResult(
     DeviceAdvisoryStatus Status,
     DateTimeOffset? SourceRetrievedAt,
     bool IsCurrent,
-    ImmutableArray<DeviceAdvisory> Advisories);
+    ImmutableArray<DeviceAdvisory> Advisories,
+    string? OperatingSystem = null,
+    string? StatusReason = null);
 
 public sealed record AdvisoryKey(int DeviceId, string CveId);
 
@@ -54,4 +56,5 @@ public sealed record AdvisorySnapshot(
     DateTimeOffset? KevCataloguePublished,
     DateTimeOffset? KevRetrievedAt,
     bool IsKevCurrent,
-    ImmutableArray<DeviceAdvisoryResult> Devices);
+    ImmutableArray<DeviceAdvisoryResult> Devices,
+    VulnerabilityDefinitionsMetadata? Definitions = null);

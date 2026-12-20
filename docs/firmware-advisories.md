@@ -2,11 +2,14 @@
 
 Core checks firmware against the NIST National Vulnerability Database (NVD) and the CISA Known Exploited Vulnerabilities (KEV) catalogue. It evaluates applicability against LibreNMS API v0 device rows on the client. A potential match means the visible evidence meets the advisory conditions. KEV is a property of the CVE and does not establish that a device was compromised.
 
-Core looks up the mapped product in NVD's CPE dictionary and compares the reported release with published CPE version and update fields. Once it finds one concrete CPE, it uses that name for the CVE lookup and reads NVD's expanded match criteria to establish membership in version ranges. The client evaluates the advisory's AND, OR, negation, and hardware conditions. All families use this path. If the dictionary has no unique name for the release or NVD provides insufficient range evidence, Core reports unresolved applicability.
+Core loads declarative OS-to-CPE mappings and timeout-bounded version-parsing rules from `VulnerabilityDefinitionStore` (mirroring `SensorDefinitionStore`). A baseline `vulnerability-definitions.json` snapshot is embedded inside Core for offline and fresh installs; apps can refresh checksum-verified updates from `DashyNMS/vulnerability-definitions` (or a custom GitHub repository URL) and optionally layer a local custom definitions JSON file on top. Downloading vulnerability definitions is a static public fetch that sends zero device data.
+
+Core looks up the mapped product in NVD's CPE dictionary and compares the parsed release (and optional update) with published CPE version and update fields. Once it finds one concrete CPE, it uses that name for the CVE lookup and reads NVD's expanded match criteria to establish membership in version ranges. The client evaluates the advisory's AND, OR, negation, and hardware conditions. All families use this path. If the version cannot be parsed, the dictionary has no unique name for the release, or NVD provides insufficient range evidence, Core reports unresolved applicability with a `StatusReason`.
 
 ## Consumer contract
 
-- Create one `AdvisoryRefreshService` for the active account and connection. Pass stable, opaque application IDs that distinguish access scopes. Dispose the old service when you switch accounts or servers. The default cache lives under `AppPaths.DataDirectory`.
+- Create one `AdvisoryRefreshService` for the active account and connection, optionally passing a shared `VulnerabilityDefinitionStore`. Pass stable, opaque application IDs that distinguish access scopes. Dispose the old service when you switch accounts or servers. The default cache lives under `AppPaths.DataDirectory`.
+- `AdvisorySnapshot.Definitions` reports the loaded feed version, source (`Bundled`, `Remote`, `BundledWithCustomOverrides`, `RemoteWithCustomOverrides`), and supported OS count; each `DeviceAdvisoryResult` also exposes `OperatingSystem` and `StatusReason` so UIs can explain unsupported or unresolved devices clearly.
 - Display `ConsentDisclosure` and wait for acceptance before calling `EnableAfterDisclosure()`. Checks default to off. NVD receives mapped product fields and a published CPE name after a unique release match, plus pagination parameters. CISA receives a request for its public catalogue.
 - Pass the current connection's authorised `Device` rows to `UpdateVisibleDevices` before reading a snapshot or refreshing. The input replaces the visible set. Use `isComplete: false` for partial or last-known offline inventories. Pass only rows the active scope is still authorised to use. On permission loss, remove the inaccessible rows immediately. An offline restart can show cached advisory evidence after the host supplies those rows again.
 - Call `RefreshAsync()` from the active inventory poll. Core limits automatic attempts to once a day per mapped product and version. Pass `manual: true` for a retry and use the cancellation token to stop the poll. Interrupted pages can resume within two days.
@@ -26,7 +29,8 @@ Core looks up the mapped product in NVD's CPE dictionary and compares the report
 | Juniper Junos | `junos` | `juniper:junos` and `juniper:junos_os_evolved`. A release found under both products stays unresolved. |
 | MikroTik RouterOS | `routeros` | `mikrotik:routeros` |
 | ArubaOS | `arubaos` | `arubanetworks:arubaos` |
-| ArubaOS-CX | `arubaos-cx` | `hpe:arubaos-cx` |
+| ArubaOS-CX | `arubaos-cx` | `hpe:arubaos-cx` (including train prefixes such as `FL.10.10.1090`) |
+| HP ProCurve / ArubaOS-Switch | `procurve` | `hpe:arubaos-switch` (including train prefixes such as `WC.16.11.0018`, `YA.16.10.0020`) |
 | Palo Alto PAN-OS | `panos` | `paloaltonetworks:pan-os` |
 | UniFi | `unifi` | `ui:unifi_ap_ac_lite_firmware` for `UAP-AC-LITE`. Other UniFi hardware is unsupported. |
 

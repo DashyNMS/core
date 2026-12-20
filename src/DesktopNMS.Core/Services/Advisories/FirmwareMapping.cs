@@ -7,29 +7,18 @@ internal sealed record DeviceFirmware(
     int DeviceId, string Os, string Hardware, string Version, bool Conflicting = false);
 
 internal sealed record MappedFirmware(
-    CpeProduct Product, string Version, CpeProduct? Hardware, CpeProduct? Alternate = null)
+    CpeProduct Product,
+    string Version,
+    CpeProduct? Hardware,
+    CpeProduct? Alternate = null,
+    string? Update = null,
+    string? DisplayName = null)
 {
-    internal AdvisoryQuery Query => new(Product, Version, Alternate);
+    internal AdvisoryQuery Query => new(Product, Version, Alternate, Update);
 }
 
 internal static class FirmwareMapping
 {
-    private static readonly CpeProduct[] UnifiAcLite = [new("o", "ui", "unifi_ap_ac_lite_firmware")];
-
-    private static readonly Dictionary<string, CpeProduct[]> Products = new(StringComparer.Ordinal)
-    {
-        ["nxos"] = [new("o", "cisco", "nx-os")],
-        ["fortigate"] = [new("o", "fortinet", "fortios")],
-        ["ios"] = [new("o", "cisco", "ios")],
-        ["iosxe"] = [new("o", "cisco", "ios_xe")],
-        ["iosxr"] = [new("o", "cisco", "ios_xr")],
-        ["junos"] = [new("o", "juniper", "junos"), new("o", "juniper", "junos_os_evolved")],
-        ["routeros"] = [new("o", "mikrotik", "routeros")],
-        ["arubaos"] = [new("o", "arubanetworks", "arubaos")],
-        ["arubaos-cx"] = [new("o", "hpe", "arubaos-cx")],
-        ["panos"] = [new("o", "paloaltonetworks", "pan-os")],
-    };
-
     internal static ImmutableArray<DeviceFirmware> VisibleDevices(IEnumerable<Device> devices) =>
         [.. devices.Where(d => d.DeviceId > 0)
             .Select(d => new DeviceFirmware(d.DeviceId, Normalize(d.Os), Normalize(d.Hardware), Normalize(d.Version)))
@@ -41,39 +30,74 @@ internal static class FirmwareMapping
 
     internal static (MappedFirmware? Firmware, DeviceAdvisoryStatus Status) Map(DeviceFirmware device)
     {
+        var (firmware, status, _) = MapDetailed(device, VulnerabilityDefinitionCatalogue.Bundled);
+        return (firmware, status);
+    }
+
+    internal static (MappedFirmware? Firmware, DeviceAdvisoryStatus Status, string? Reason) MapDetailed(
+        DeviceFirmware device, VulnerabilityDefinitionCatalogue definitions)
+    {
         if (device.Conflicting)
         {
-            return (null, DeviceAdvisoryStatus.Unresolved);
+            return (null, DeviceAdvisoryStatus.Unresolved, "Conflicting device firmware rows were reported for this device.");
         }
 
-        var products = device.Os == "unifi" && device.Hardware == "uap-ac-lite"
-            ? UnifiAcLite
-            : Products.GetValueOrDefault(device.Os);
-        if (products is null)
+        if (device.Os.Length == 0 || !definitions.Entries.TryGetValue(device.Os, out var entry))
         {
-            return (null, DeviceAdvisoryStatus.UnsupportedProduct);
+            var reason = device.Os.Length == 0
+                ? "Device operating system is missing."
+                : $"Operating system '{device.Os}' is not covered by vulnerability definitions {definitions.FeedVersion}.";
+            return (null, DeviceAdvisoryStatus.UnsupportedProduct, reason);
+        }
+
+        var hardwareOverride = device.Hardware.Length > 0
+            ? entry.HardwareOverrides.FirstOrDefault(item => item.Match.Contains(device.Hardware))
+            : null;
+        var products = hardwareOverride is not null ? hardwareOverride.Products : entry.Products;
+        if (products.IsEmpty)
+        {
+            return (null, DeviceAdvisoryStatus.UnsupportedProduct,
+                $"Hardware model for {entry.DisplayName} is not covered by vulnerability definitions {definitions.FeedVersion}.");
         }
 
         if (device.Version.Length == 0)
         {
-            return (null, DeviceAdvisoryStatus.MissingVersion);
+            return (null, DeviceAdvisoryStatus.MissingVersion, "Device firmware version is missing.");
+        }
+
+        var patterns = hardwareOverride is { VersionPatterns.IsEmpty: false }
+            ? hardwareOverride.VersionPatterns
+            : entry.VersionPatterns;
+        ParsedFirmwareVersion? parsed = null;
+        var timedOut = false;
+        foreach (var pattern in patterns)
+        {
+            if (pattern.TryExtract(device.Version, out parsed, out var patternTimedOut))
+            {
+                break;
+            }
+
+            timedOut |= patternTimedOut;
+        }
+
+        if (parsed is null)
+        {
+            var reason = timedOut
+                ? $"Firmware version parsing timed out for {entry.DisplayName}."
+                : $"Firmware version format could not be parsed for {entry.DisplayName}.";
+            return (null, DeviceAdvisoryStatus.Unresolved, reason);
         }
 
         var product = products[0];
-        var hardware = device.Hardware switch
-        {
-            "n9k-c93180yc-fx" or "nexus9000 c93180yc-fx" => new CpeProduct("h", "cisco", "nexus_93180yc-fx"),
-            "fortigate-60f" or "fortigate 60f" => new CpeProduct("h", "fortinet", "fortigate_60f"),
-            "uap-ac-lite" => new CpeProduct("h", "ui", "unifi_ap_ac_lite"),
-            _ => null,
-        };
+        var hardware = hardwareOverride?.Hardware
+            ?? (device.Hardware.Length > 0 && entry.HardwareAliases.TryGetValue(device.Hardware, out var alias) ? alias : null);
         if (hardware is not null && hardware.Vendor != product.Vendor)
         {
-            return (null, DeviceAdvisoryStatus.Unresolved);
+            return (null, DeviceAdvisoryStatus.Unresolved, "Hardware alias vendor does not match the mapped firmware product.");
         }
 
-        return (new MappedFirmware(product, device.Version, hardware, products.ElementAtOrDefault(1)),
-            DeviceAdvisoryStatus.DataUnavailable);
+        return (new MappedFirmware(product, parsed.Version, hardware, products.ElementAtOrDefault(1), parsed.Update, entry.DisplayName),
+            DeviceAdvisoryStatus.DataUnavailable, null);
     }
 
     private static string Normalize(string? value) => value?.Trim().ToLowerInvariant() ?? "";

@@ -9,9 +9,25 @@ internal sealed record CpeIdentity(string Name, ImmutableArray<string> Fields)
     internal string Version => Fields[3];
     internal string Update => Fields[4];
 
-    internal bool Describes(string release)
+    internal bool Describes(string release, string? update = null)
     {
         bool IsReported(string name) => name == release || "v" + name == release;
+        if (!string.IsNullOrEmpty(update))
+        {
+            if (IsReported(Version) && Update == update)
+            {
+                return true;
+            }
+
+            if (Update is "*" or "-")
+            {
+                return Version == release + update || Version == release + "-" + update ||
+                    "v" + Version == release + update || "v" + Version == release + "-" + update;
+            }
+
+            return false;
+        }
+
         return Update is "*" or "-"
             ? IsReported(Version)
             : IsReported(Version + Update) || IsReported(Version + "-" + Update);
