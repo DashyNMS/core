@@ -25,6 +25,7 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
     private readonly AdvisoryCacheFile _file;
     private readonly AdvisoryFeeds _feeds;
     private readonly TimeProvider _time;
+    private readonly VulnerabilityDefinitionStore? _definitionsStore;
     private readonly object _sync = new();
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
     private AdvisoryCache _state;
@@ -37,23 +38,33 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
     private CancellationTokenSource? _refresh;
     private AdvisoryQuery? _activeQuery;
 
-    public AdvisoryRefreshService(string accountId, string connectionId)
-        : this(AppPaths.DataDirectory, accountId, connectionId)
+    public AdvisoryRefreshService(string accountId, string connectionId, VulnerabilityDefinitionStore? definitionsStore = null)
+        : this(AppPaths.DataDirectory, accountId, connectionId, definitionsStore)
     {
     }
 
-    public AdvisoryRefreshService(string dataDirectory, string accountId, string connectionId)
-        : this(dataDirectory, accountId, connectionId, AdvisoryFeeds.Public, TimeProvider.System)
+    public AdvisoryRefreshService(string dataDirectory, string accountId, string connectionId, VulnerabilityDefinitionStore? definitionsStore = null)
+        : this(dataDirectory, accountId, connectionId, AdvisoryFeeds.Public, TimeProvider.System, definitionsStore)
     {
     }
 
     internal AdvisoryRefreshService(
-        string dataDirectory, string accountId, string connectionId, AdvisoryFeeds feeds, TimeProvider time)
+        string dataDirectory,
+        string accountId,
+        string connectionId,
+        AdvisoryFeeds feeds,
+        TimeProvider time,
+        VulnerabilityDefinitionStore? definitionsStore = null)
     {
         _file = new AdvisoryCacheFile(dataDirectory, accountId, connectionId);
         _feeds = feeds;
         _time = time;
+        _definitionsStore = definitionsStore;
         _state = _file.Load();
+        if (_definitionsStore is not null)
+        {
+            _definitionsStore.Changed += OnDefinitionsChanged;
+        }
         _snapshot = BuildSnapshot();
     }
 
@@ -87,6 +98,10 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
         lock (_sync)
         {
             _disposed = true;
+            if (_definitionsStore is not null)
+            {
+                _definitionsStore.Changed -= OnDefinitionsChanged;
+            }
             Reset();
             _file.ClearAccount();
         }
@@ -97,6 +112,10 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
         lock (_sync)
         {
             _disposed = true;
+            if (_definitionsStore is not null)
+            {
+                _definitionsStore.Changed -= OnDefinitionsChanged;
+            }
             Reset();
         }
     }
@@ -112,7 +131,8 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
                 return;
             }
 
-            _queries = [.. visible.Select(FirmwareMapping.Map)
+            var definitions = ActiveDefinitions;
+            _queries = [.. visible.Select(device => FirmwareMapping.MapDetailed(device, definitions))
                 .Select(mapping => mapping.Firmware?.Query).OfType<AdvisoryQuery>().Distinct()];
             if (_activeQuery is not null && !_queries.Contains(_activeQuery))
             {
@@ -271,7 +291,7 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
                     return NvdLookup.Empty;
                 }
 
-                names.AddRange(entries.Where(cpe => cpe.Describes(query.Version)));
+                names.AddRange(entries.Where(cpe => cpe.Describes(query.Version, query.Update)));
             }
 
             var matches = names.DistinctBy(cpe => cpe.Name, StringComparer.OrdinalIgnoreCase).Take(2).ToArray();
@@ -363,43 +383,80 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
         return additions;
     }
 
+    private VulnerabilityDefinitionCatalogue ActiveDefinitions =>
+        _definitionsStore?.Current ?? VulnerabilityDefinitionCatalogue.Bundled;
+
+    private VulnerabilityDefinitionsMetadata ActiveDefinitionsMetadata =>
+        _definitionsStore?.Metadata ?? VulnerabilityDefinitionCatalogue.Bundled.ToMetadata();
+
+    private void OnDefinitionsChanged(object? sender, EventArgs e)
+    {
+        lock (_sync)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (_state.Enabled && _hasInventory)
+            {
+                var definitions = ActiveDefinitions;
+                _queries = [.. _devices.Select(device => FirmwareMapping.MapDetailed(device, definitions))
+                    .Select(mapping => mapping.Firmware?.Query).OfType<AdvisoryQuery>().Distinct()];
+                if (_activeQuery is not null && !_queries.Contains(_activeQuery))
+                {
+                    CancelRefresh();
+                }
+            }
+
+            PublishSnapshot();
+        }
+    }
+
     private AdvisorySnapshot BuildSnapshot()
     {
+        var metadata = ActiveDefinitionsMetadata;
         if (!_state.Enabled)
         {
-            return Disabled;
+            return Disabled with { Definitions = metadata };
         }
 
+        var definitions = ActiveDefinitions;
         var lookups = _state.Lookups.ToDictionary(entry => entry.Query);
-        ImmutableArray<DeviceAdvisoryResult> devices = [.. _devices.Select(device => BuildDeviceResult(device, lookups))];
+        ImmutableArray<DeviceAdvisoryResult> devices = [.. _devices.Select(device => BuildDeviceResult(device, lookups, definitions))];
         var partial = !_inventoryComplete || devices.Any(d => !d.IsCurrent ||
             d.Status == DeviceAdvisoryStatus.Unresolved ||
             d.Advisories.Any(a => a.Applicability == AdvisoryApplicability.Unresolved)) ||
             (devices.Any(d => d.SourceRetrievedAt is not null) && !_state.LatestKevComplete);
         return new AdvisorySnapshot(true, partial, _state.LastAttempt, _state.LastSuccess,
-            _state.Kev?.Published, _state.Kev?.RetrievedAt, _state.LatestKevComplete, devices);
+            _state.Kev?.Published, _state.Kev?.RetrievedAt, _state.LatestKevComplete, devices, metadata);
     }
 
     private DeviceAdvisoryResult BuildDeviceResult(
-        DeviceFirmware device, Dictionary<AdvisoryQuery, AdvisoryLookupCache> lookups)
+        DeviceFirmware device,
+        Dictionary<AdvisoryQuery, AdvisoryLookupCache> lookups,
+        VulnerabilityDefinitionCatalogue definitions)
     {
-        var (firmware, status) = FirmwareMapping.Map(device);
+        var os = device.Os.Length > 0 ? device.Os : null;
+        var (firmware, status, reason) = FirmwareMapping.MapDetailed(device, definitions);
         if (firmware is null)
         {
-            return new DeviceAdvisoryResult(device.DeviceId, status, null, false, []);
+            return new DeviceAdvisoryResult(device.DeviceId, status, null, false, [], os, reason);
         }
 
         var source = lookups.GetValueOrDefault(firmware.Query);
         if (source?.LastComplete is not { } complete)
         {
-            return new DeviceAdvisoryResult(device.DeviceId, DeviceAdvisoryStatus.DataUnavailable, null, false, []);
+            return new DeviceAdvisoryResult(device.DeviceId, DeviceAdvisoryStatus.DataUnavailable, null, false, [], os,
+                "Vulnerability lookup data is not yet available for this release.");
         }
 
         if (complete.Applicability is not { } applicability ||
             CpeIdentity.Read(applicability.CpeName) is not { } identity)
         {
             return new DeviceAdvisoryResult(device.DeviceId, DeviceAdvisoryStatus.Unresolved,
-                complete.RetrievedAt, source.LatestComplete, []);
+                complete.RetrievedAt, source.LatestComplete, [], os,
+                "NVD did not return a unique CPE entry for this firmware release.");
         }
 
         var advisories = complete.Advisories
@@ -411,7 +468,7 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
             ? DeviceAdvisoryStatus.PotentialMatches
             : advisories.Length > 0 ? DeviceAdvisoryStatus.Unresolved : DeviceAdvisoryStatus.NoKnownMatches;
         return new DeviceAdvisoryResult(device.DeviceId, status,
-            complete.RetrievedAt, source.LatestComplete, advisories);
+            complete.RetrievedAt, source.LatestComplete, advisories, os, null);
     }
 
     private static bool IsDue(DateTimeOffset? lastAttempt, DateTimeOffset now) =>

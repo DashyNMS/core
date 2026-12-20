@@ -11,7 +11,8 @@ internal sealed record CpeProduct(string Part, string Vendor, string Product)
     internal string CatalogueQuery => $"cpe:2.3:{Part}:{Vendor}:{Product}:*:*:*:*:*:*:*:*";
 }
 
-internal sealed record AdvisoryQuery(CpeProduct Product, string Version, CpeProduct? Alternate = null);
+internal sealed record AdvisoryQuery(
+    CpeProduct Product, string Version, CpeProduct? Alternate = null, string? Update = null);
 
 internal sealed record NvdAdvisory(
     string Id,
