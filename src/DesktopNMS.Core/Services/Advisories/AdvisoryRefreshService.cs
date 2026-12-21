@@ -146,13 +146,18 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
     }
 
     /// <summary>Call from the active connection's inventory poll. Manual retries bypass the daily limit.</summary>
+    public Task<ImmutableArray<AdvisoryKey>> RefreshAsync(
+        bool manual = false, CancellationToken cancellationToken = default) =>
+        RefreshAsync(manual, progress: null, cancellationToken);
+
+    /// <summary>Call from the active connection's inventory poll, reporting live lookup progress.</summary>
     public async Task<ImmutableArray<AdvisoryKey>> RefreshAsync(
-        bool manual = false, CancellationToken cancellationToken = default)
+        bool manual, IProgress<AdvisoryRefreshProgress>? progress, CancellationToken cancellationToken = default)
     {
         await _refreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await RefreshVisibleAsync(manual, cancellationToken).ConfigureAwait(false);
+            return await RefreshVisibleAsync(manual, progress, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -160,10 +165,11 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
         }
     }
 
-    private async Task<ImmutableArray<AdvisoryKey>> RefreshVisibleAsync(bool manual, CancellationToken cancellationToken)
+    private async Task<ImmutableArray<AdvisoryKey>> RefreshVisibleAsync(
+        bool manual, IProgress<AdvisoryRefreshProgress>? progress, CancellationToken cancellationToken)
     {
         CancellationTokenSource operation;
-        ImmutableArray<AdvisoryQuery> queries;
+        ImmutableArray<AdvisoryQuery> dueQueries;
         lock (_sync)
         {
             if (_disposed || !_state.Enabled || !_hasInventory)
@@ -171,7 +177,11 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
                 return [];
             }
 
-            queries = _queries;
+            var now = _time.GetUtcNow();
+            dueQueries = manual
+                ? _queries
+                : [.. _queries.Where(query =>
+                    IsDue(_state.Lookups.FirstOrDefault(entry => entry.Query == query)?.LastAttempt, now))];
             operation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             _refresh = operation;
         }
@@ -180,18 +190,28 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
         {
             var catalogues = new Dictionary<CpeProduct, ImmutableArray<CpeIdentity>?>();
             var completed = new Dictionary<string, NvdLookup>(StringComparer.OrdinalIgnoreCase);
-            foreach (var query in queries)
+            var total = dueQueries.Length;
+            for (var index = 0; index < total; index++)
             {
+                var query = dueQueries[index];
+                progress?.Report(new AdvisoryRefreshProgress(
+                    index,
+                    total,
+                    AdvisoryRefreshPhase.FirmwareLookup,
+                    $"{query.Product.Vendor}/{query.Product.Product}",
+                    query.Version));
                 await RefreshLookupAsync(query, manual, operation, catalogues, completed).ConfigureAwait(false);
             }
+
             bool needsKev;
             lock (_sync)
             {
                 _activeQuery = null;
-                needsKev = !_queries.IsEmpty;
+                needsKev = !_queries.IsEmpty && (manual || IsDue(_state.KevLastAttempt, _time.GetUtcNow()));
             }
             if (needsKev)
             {
+                progress?.Report(new AdvisoryRefreshProgress(total, total, AdvisoryRefreshPhase.KevCatalogue));
                 await RefreshKevAsync(manual, operation).ConfigureAwait(false);
             }
 
