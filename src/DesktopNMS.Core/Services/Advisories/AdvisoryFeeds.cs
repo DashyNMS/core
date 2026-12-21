@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace DesktopNMS.Core.Services.Advisories;
@@ -26,6 +27,7 @@ internal sealed partial class AdvisoryFeeds(HttpClient http, TimeProvider time, 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         RespectRequiredConstructorParameters = true,
+        TypeInfoResolver = FeedJson.Default,
     };
 
     internal async Task<NvdLookup> LookupAsync(
@@ -359,4 +361,15 @@ internal sealed partial class AdvisoryFeeds(HttpClient http, TimeProvider time, 
     private sealed record Reference(string Url);
     private sealed record KevResponse(DateTimeOffset DateReleased, int Count, ImmutableArray<KevEntry> Vulnerabilities);
     private sealed record KevEntry(string CveID, DateOnly DateAdded);
+
+    /// <summary>
+    /// Source-generated metadata for the NVD and CISA KEV responses (#188). They hold
+    /// immutable collections, which the reflection serialiser can't handle under iOS's
+    /// full AOT compilation.
+    /// </summary>
+    [JsonSerializable(typeof(CpeResponse))]
+    [JsonSerializable(typeof(CpeMatchResponse))]
+    [JsonSerializable(typeof(NvdResponse))]
+    [JsonSerializable(typeof(KevResponse))]
+    private sealed partial class FeedJson : JsonSerializerContext;
 }

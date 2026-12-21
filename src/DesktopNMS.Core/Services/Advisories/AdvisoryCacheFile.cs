@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace DesktopNMS.Core.Services.Advisories;
 
@@ -29,12 +30,27 @@ internal sealed record AdvisoryCache(
     internal static readonly AdvisoryCache Empty = new(false, null, null, null, null, false, [], null);
 }
 
+/// <summary>
+/// Source-generated metadata for the advisory cache (#188). The cache holds immutable
+/// collections, which the reflection serialiser can't build converters for under iOS's
+/// full AOT compilation, so DashyNMS Mobile threw on the first save.
+/// </summary>
+[JsonSerializable(typeof(AdvisoryCache))]
+internal sealed partial class AdvisoryCacheJson : JsonSerializerContext;
+
 internal sealed class AdvisoryCacheFile
 {
     private static readonly JsonSerializerOptions ReadOptions = new()
     {
         RespectRequiredConstructorParameters = true,
         RespectNullableAnnotations = true,
+        TypeInfoResolver = AdvisoryCacheJson.Default,
+    };
+
+    /// <summary>Writes with the serialiser's defaults, as before, but from generated metadata (#188).</summary>
+    private static readonly JsonSerializerOptions WriteOptions = new()
+    {
+        TypeInfoResolver = AdvisoryCacheJson.Default,
     };
 
     private readonly string _accountDirectory;
@@ -77,7 +93,7 @@ internal sealed class AdvisoryCacheFile
         var temp = _path + ".tmp";
         using (var stream = File.Create(temp))
         {
-            JsonSerializer.Serialize(stream, state);
+            JsonSerializer.Serialize(stream, state, WriteOptions);
         }
         File.Move(temp, _path, overwrite: true);
     }
