@@ -122,6 +122,66 @@ public sealed class AdvisoryFeedTests
     });
 
     [Fact]
+    public async Task Ignores_non_cvss_metric_entries_such_as_ssvc_in_nvd_responses()
+    {
+        const string payload = """
+            {
+              "startIndex": 0,
+              "totalResults": 1,
+              "vulnerabilities": [
+                {
+                  "cve": {
+                    "id": "CVE-2099-2001",
+                    "published": "2099-02-01T00:00:00.000",
+                    "lastModified": "2099-02-02T00:00:00.000",
+                    "vulnStatus": "Analyzed",
+                    "descriptions": [{ "lang": "en", "value": "Synthetic advisory with SSVC metrics." }],
+                    "references": [{ "url": "https://example.net/advisory/2001" }],
+                    "metrics": {
+                      "cvssMetricV31": [
+                        {
+                          "cvssData": { "version": "3.1", "baseScore": 8.3, "baseSeverity": "HIGH" }
+                        }
+                      ],
+                      "cvssMetricV2": [
+                        {
+                          "baseSeverity": "MEDIUM",
+                          "cvssData": { "version": "2.0", "baseScore": 5.0 }
+                        }
+                      ],
+                      "ssvcV203": [
+                        {
+                          "source": "00000000-0000-0000-0000-000000000099",
+                          "ssvcData": {
+                            "version": "2.0.3",
+                            "role": "CISA Coordinator",
+                            "options": [{ "exploitation": "none" }]
+                          }
+                        }
+                      ],
+                      "futureMetricObject": { "score": 0.42 }
+                    },
+                    "configurations": []
+                  }
+                }
+              ]
+            }
+            """;
+
+        using var http = new HttpClient(new FeedHandler((_, _) => Task.FromResult(Ok(payload))));
+        var feeds = new AdvisoryFeeds(http, TimeProvider.System, TimeSpan.Zero);
+
+        var result = await feeds.LookupAsync(NxEvidence, NvdLookup.Empty, _ => { }, CancellationToken.None);
+
+        Assert.True(result.IsComplete);
+        var advisory = Assert.Single(result.Advisories);
+        Assert.Equal("CVE-2099-2001", advisory.Id);
+        Assert.Equal<AdvisoryScore>(
+            [new AdvisoryScore("3.1", 8.3, "HIGH"), new AdvisoryScore("2.0", 5.0, "MEDIUM")],
+            advisory.Scores);
+    }
+
+    [Fact]
     public async Task Reads_public_kev_catalogue_without_query_parameters()
     {
         using var http = new HttpClient(new FeedHandler((request, _) =>
