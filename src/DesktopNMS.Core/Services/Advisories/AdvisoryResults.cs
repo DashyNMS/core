@@ -48,6 +48,24 @@ public sealed record DeviceAdvisoryResult(
 
 public sealed record AdvisoryKey(int DeviceId, string CveId);
 
+/// <summary>Stage reached during an <see cref="AdvisoryRefreshService"/> run.</summary>
+public enum AdvisoryRefreshPhase
+{
+    FirmwareLookup,
+    KevCatalogue,
+}
+
+/// <summary>
+/// Live progress reported while <see cref="AdvisoryRefreshService"/> queries NVD
+/// per distinct mapped firmware version and refreshes the CISA KEV catalogue.
+/// </summary>
+public sealed record AdvisoryRefreshProgress(
+    int Completed,
+    int Total,
+    AdvisoryRefreshPhase Phase,
+    string? CurrentProduct = null,
+    string? CurrentVersion = null);
+
 public sealed record AdvisorySnapshot(
     bool Enabled,
     bool HasPartialCoverage,

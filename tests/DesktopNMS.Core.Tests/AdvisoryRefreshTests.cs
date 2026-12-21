@@ -20,6 +20,35 @@ public sealed class AdvisoryRefreshTests : IDisposable
         """;
 
     [Fact]
+    public async Task Reports_live_progress_per_due_firmware_lookup_and_kev_phase()
+    {
+        using var http = new HttpClient(new FeedHandler((request, _) => Task.FromResult(Response(request))));
+        using var service = Service(http);
+        service.EnableAfterDisclosure();
+        service.UpdateVisibleDevices([Nx(1), Nx(2, "7.0(3)I7(9)")], true);
+
+        var updates = new List<AdvisoryRefreshProgress>();
+        var progress = new InlineProgress<AdvisoryRefreshProgress>(updates.Add);
+
+        await service.RefreshAsync(manual: false, progress, CancellationToken.None);
+
+        Assert.Equal(3, updates.Count);
+        Assert.Equal(new AdvisoryRefreshProgress(0, 2, AdvisoryRefreshPhase.FirmwareLookup, "cisco/nx-os", "7.0(3)i7(8)"), updates[0]);
+        Assert.Equal(new AdvisoryRefreshProgress(1, 2, AdvisoryRefreshPhase.FirmwareLookup, "cisco/nx-os", "7.0(3)i7(9)"), updates[1]);
+        Assert.Equal(new AdvisoryRefreshProgress(2, 2, AdvisoryRefreshPhase.KevCatalogue), updates[2]);
+
+        // Fresh lookups within the daily interval report no work on automatic polls.
+        updates.Clear();
+        await service.RefreshAsync(manual: false, progress, CancellationToken.None);
+        Assert.Empty(updates);
+    }
+
+    private sealed class InlineProgress<T>(Action<T> onReport) : IProgress<T>
+    {
+        public void Report(T value) => onReport(value);
+    }
+
+    [Fact]
     public async Task Consent_gates_requests_deduplicates_visible_versions_and_throttles_automatic_refresh()
     {
         var requests = new List<Uri>();
