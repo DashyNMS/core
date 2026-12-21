@@ -296,27 +296,67 @@ internal sealed partial class AdvisoryFeeds(HttpClient http, TimeProvider time, 
         DateTime LastModified,
         ImmutableArray<Description> Descriptions,
         ImmutableArray<Reference> References,
-        Dictionary<string, CvssMetric[]>? Metrics = null,
+        Dictionary<string, JsonElement>? Metrics = null,
         ImmutableArray<NvdConfiguration> Configurations = default,
         string? VulnStatus = null)
     {
         internal NvdAdvisory ToAdvisory() => new(
             Id, Descriptions.FirstOrDefault(d => d?.Lang == "en")?.Value, Published, LastModified,
-            Metrics is null ? [] : [.. Metrics.Values
-                .SelectMany(metrics => metrics ?? [])
-                .Where(metric => metric?.CvssData is { Version.Length: > 0, BaseScore: >= 0 and <= 10 })
-                .Select(metric => new AdvisoryScore(metric.CvssData.Version, metric.CvssData.BaseScore,
-                    metric.CvssData.BaseSeverity ?? metric.BaseSeverity))],
+            [.. ExtractScores(Metrics)],
             [.. References.Select(r => r?.Url).OfType<string>()
                 .Where(url => Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https")
                 .Distinct(StringComparer.Ordinal)],
             Configurations.IsDefault ? [] : Configurations, VulnStatus);
+
+        // NVD includes non-CVSS entries under cve.metrics (for example ssvcV203), so read
+        // metrics as raw JSON and extract only entries carrying cvssData.
+        private static IEnumerable<AdvisoryScore> ExtractScores(Dictionary<string, JsonElement>? metrics)
+        {
+            if (metrics is null)
+            {
+                yield break;
+            }
+
+            foreach (var entry in metrics.Values)
+            {
+                if (entry.ValueKind != JsonValueKind.Array)
+                {
+                    continue;
+                }
+
+                foreach (var item in entry.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object ||
+                        !item.TryGetProperty("cvssData", out var cvssElement) ||
+                        cvssElement.ValueKind != JsonValueKind.Object)
+                    {
+                        continue;
+                    }
+
+                    var version = TryGetString(cvssElement, "version");
+                    if (string.IsNullOrEmpty(version) ||
+                        !cvssElement.TryGetProperty("baseScore", out var scoreElement) ||
+                        scoreElement.ValueKind != JsonValueKind.Number ||
+                        !scoreElement.TryGetDouble(out var baseScore) ||
+                        baseScore is < 0 or > 10)
+                    {
+                        continue;
+                    }
+
+                    var severity = TryGetString(cvssElement, "baseSeverity") ?? TryGetString(item, "baseSeverity");
+                    yield return new AdvisoryScore(version, baseScore, severity);
+                }
+            }
+        }
+
+        private static string? TryGetString(JsonElement element, string propertyName) =>
+            element.TryGetProperty(propertyName, out var property) && property.ValueKind == JsonValueKind.String
+                ? property.GetString()
+                : null;
     }
 
     private sealed record Description(string Lang, string Value);
     private sealed record Reference(string Url);
-    private sealed record CvssMetric(CvssData CvssData, string? BaseSeverity = null);
-    private sealed record CvssData(string Version, double BaseScore, string? BaseSeverity = null);
     private sealed record KevResponse(DateTimeOffset DateReleased, int Count, ImmutableArray<KevEntry> Vulnerabilities);
     private sealed record KevEntry(string CveID, DateOnly DateAdded);
 }
