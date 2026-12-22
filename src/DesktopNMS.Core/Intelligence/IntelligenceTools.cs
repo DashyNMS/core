@@ -51,6 +51,7 @@ public static class IntelligenceToolAllowlist
         "device_neighbours",
         "device_sensors",
         "find_device",
+        "firmware_vulnerabilities",
         "graph",
         "health_overview",
         "list_groups_and_locations",

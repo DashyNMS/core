@@ -12,8 +12,9 @@ public static class IntelligenceConsent
     /// <summary>
     /// 1: what's sent and config backups. 2: adds web search and its search
     /// providers. 3: adds the agent providers - Codex, Claude Code, GitHub Copilot and Gemini - which receive the same questions and tool results (#97).
+    /// 4: adds which devices run firmware with known vulnerabilities (#155).
     /// </summary>
-    public const int CurrentVersion = 3;
+    public const int CurrentVersion = 4;
 
     /// <summary>The current notice has been accepted.</summary>
     public static bool IsCurrent(AppSettings settings)
