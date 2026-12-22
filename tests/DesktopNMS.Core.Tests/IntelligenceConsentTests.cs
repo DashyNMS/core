@@ -32,10 +32,12 @@ public sealed class IntelligenceConsentTests
         Assert.False(IntelligenceConsent.AllowsWebSearch(settings));
     }
 
-    [Fact]
-    public void A_notice_accepted_before_agent_providers_is_asked_again()
+    [Theory]
+    [InlineData(2)] // Before the agent providers.
+    [InlineData(3)] // Before firmware vulnerabilities.
+    public void An_earlier_notice_is_asked_again(int accepted)
     {
-        var settings = new AppSettings { IntelligenceConsentGiven = true, IntelligenceConsentVersion = 2 };
+        var settings = new AppSettings { IntelligenceConsentGiven = true, IntelligenceConsentVersion = accepted };
 
         Assert.False(IntelligenceConsent.IsCurrent(settings));
     }

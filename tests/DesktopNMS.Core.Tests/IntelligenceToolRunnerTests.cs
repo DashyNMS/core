@@ -27,6 +27,25 @@ public sealed class IntelligenceToolRunnerTests
         Assert.Empty(listener.Observations);
     }
 
+    [Fact]
+    public async Task RunsTheAdvisoryLookupAndNoOtherAdvisoryTool()
+    {
+        var tools = new ConversationHarness.ScriptedTools();
+        tools.Results.Enqueue(new IntelligenceToolResult("""{"status":"ok","summary":"1 CVE potentially affecting 1 device.","data":{}}""", IsError: false));
+        var listener = new ConversationHarness.RecordingListener();
+
+        var allowed = await IntelligenceToolRunner.RunAsync(
+            tools, Offered, "firmware_vulnerabilities", """{"cve":"CVE-2099-1001"}""", listener, CancellationToken.None);
+        // Offered by a server, but never reviewed: a check would send versions to NVD.
+        var refresh = await IntelligenceToolRunner.RunAsync(
+            tools, new HashSet<string>(["refresh_vulnerabilities"]), "refresh_vulnerabilities", "{}", listener, CancellationToken.None);
+
+        Assert.False(allowed.IsError);
+        Assert.Equal("1 CVE potentially affecting 1 device.", Assert.Single(listener.Observations).Summary);
+        Assert.True(refresh.IsError);
+        Assert.Equal(25, IntelligenceToolAllowlist.Names.Count);
+    }
+
     [Theory]
     [InlineData("not json", "The arguments weren't valid JSON.")]
     [InlineData("[1]", "The arguments must be a JSON object.")]

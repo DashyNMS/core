@@ -17,6 +17,17 @@ Core looks up the mapped product in NVD's CPE dictionary and compares the parsed
 - Use the keys returned by `RefreshAsync()` for notifications. The first complete inventory with complete NVD lookups establishes a quiet baseline. Partial or offline inventories leave it intact. Core persists seen device/CVE pairs for the connection across restarts.
 - Call `Disable()` when the user turns checks off. It cancels pending work and clears that connection's cache and baseline. On sign-out, call `SignOut()` to cancel pending work and clear the signed-out account's saved connections. `Dispose()` ends the active session and preserves its cache for the next launch.
 
+## Intelligence
+
+`IntelligenceToolAllowlist` allows one advisory lookup, `firmware_vulnerabilities`. It reads the stored `AdvisorySnapshot` and never starts a check, so a question sends nothing to NVD or CISA. What it returns does go to the model the user chose, so the app's Intelligence consent and provider choice apply to it as to any other lookup. The consent notice has to name it, which is why `IntelligenceConsent.CurrentVersion` went up to 4 and is asked again.
+
+The lookup is implemented in `DashyNMS.Agent.Shared` (DashyNMS/mcp#220), from `2.1.0-edge.30`, built from MCP commit `fe6767dc4e3b59d1a61ab19b2fcb0bc795a8f7d7`. Use that or later:
+
+- **In process (Mobile):** pass `() => service.Snapshot` to `HostFirmwareVulnerabilities.Create`.
+- **Bundled MCP server (Desktop):** pass the service's data directory, account ID and connection ID in `DASHYNMS_ADVISORIES_DIRECTORY`, `DASHYNMS_ADVISORIES_ACCOUNT` and `DASHYNMS_ADVISORIES_CONNECTION`. Pass its `VulnerabilityDefinitionPaths` in `DASHYNMS_VULNERABILITY_DEFINITIONS_DIRECTORY` and `DASHYNMS_VULNERABILITY_DEFINITIONS_SETTINGS` too, so that both map firmware to products the same way. The server reads the cache file. Its format is private to Core, so build the server and the app on the same Core version.
+
+Saving, disabling and signing out wait briefly on Windows for another process that is reading the cache.
+
 ## Coverage
 
 | Family | LibreNMS OS | Support |
