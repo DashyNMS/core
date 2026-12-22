@@ -75,12 +75,22 @@ public sealed class AdvisoryCacheFileTests : IDisposable
     public void Changes_wait_for_another_process_to_finish_reading()
     {
         var file = new AdvisoryCacheFile(_directory, "account", "connection");
-        Action[] changes = [() => file.Save(AdvisoryCache.Empty with { Enabled = true }), file.Clear, file.ClearAccount];
-        foreach (var change in changes)
+        var saved = AdvisoryCache.Empty with { Enabled = true, LastSuccess = new DateTimeOffset(2026, 12, 21, 10, 0, 0, TimeSpan.Zero) };
+
+        WhileRead(() => file.Save(saved));
+        Assert.Equal(saved.LastSuccess, file.Load().LastSuccess);
+
+        var (path, _) = WhileRead(file.Clear);
+        Assert.False(File.Exists(path));
+
+        var (_, account) = WhileRead(file.ClearAccount);
+        Assert.False(Directory.Exists(account));
+
+        (string Path, string Account) WhileRead(Action change)
         {
             file.Save(AdvisoryCache.Empty with { Enabled = true });
-            var path = Directory.GetFiles(_directory, "*.json", SearchOption.AllDirectories).Single();
-            var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var cache = Directory.GetFiles(_directory, "*.json", SearchOption.AllDirectories).Single();
+            var reader = new FileStream(cache, FileMode.Open, FileAccess.Read, FileShare.Read);
             var reading = new Thread(() =>
             {
                 Thread.Sleep(100);
@@ -89,9 +99,8 @@ public sealed class AdvisoryCacheFileTests : IDisposable
             reading.Start();
             change();
             reading.Join();
+            return (cache, Path.GetDirectoryName(cache)!);
         }
-
-        Assert.False(file.Load().Enabled);
     }
 
     public void Dispose()
