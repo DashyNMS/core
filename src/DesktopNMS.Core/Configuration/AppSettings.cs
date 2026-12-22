@@ -434,6 +434,9 @@ public sealed class AppSettings
     /// <summary>Device Details' Ports table groups by this (#272): None, Status, Vlan, Type or Speed - text, so an unknown value reads as None. The same for every device.</summary>
     public string PortGroupBy { get; set; } = "None";
 
+    /// <summary>Device Details' Sensors table groups by this (DashyNMS/desktop#688): None, Measurement or Component - text, so an unknown value reads as None. The same for every device.</summary>
+    public string SensorGroupBy { get; set; } = "None";
+
     /// <summary>
     /// Device Details' Ports tab shows its ports as a table or as cards (#82):
     /// <see cref="PortsLayoutTable"/> or <see cref="PortsLayoutCards"/>. The table
@@ -626,6 +629,7 @@ public sealed class AppSettings
         NeighbourViews = NeighbourViews.Select(v => v.Clone()).ToList(),
         PortGraphsCollapsed = PortGraphsCollapsed,
         PortGroupBy = PortGroupBy,
+        SensorGroupBy = SensorGroupBy,
         PortsLayout = PortsLayout,
         NetworkSearchMacFormat = NetworkSearchMacFormat,
         NetworkSearchRecent = NetworkSearchRecent.ToList(),
