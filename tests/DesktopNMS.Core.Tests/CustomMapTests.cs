@@ -144,12 +144,14 @@ public sealed class CustomMapStoreTests : IDisposable
         var map = SampleMap();
         map.Images["used"] = new CustomMapImage { Data = "AAAA" };
         map.Images["orphan"] = new CustomMapImage { Data = "BBBB" };
+        map.Images["default"] = new CustomMapImage { Data = "CCCC" };
+        map.NodeDefaults.ImageId = "default"; // new nodes start with it, so it stays before any use it
         map.Nodes[0].Style = CustomMapNodeStyles.Image;
         map.Nodes[0].ImageId = "used";
 
         _store.Save(map);
 
-        Assert.Equal(new[] { "used" }, _store.Load(map.Id)!.Images.Keys);
+        Assert.Equal(new[] { "used", "default" }, _store.Load(map.Id)!.Images.Keys);
     }
 
     [Fact]

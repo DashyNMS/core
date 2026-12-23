@@ -117,7 +117,7 @@ public sealed class CustomMapDocument
     /// <summary>Removes images nothing refers to any more, so replaced images don't bloat the file forever.</summary>
     public void PruneImages()
     {
-        var used = Nodes.Select(n => n.ImageId).Append(Background.ImageId).Where(id => id is not null).ToHashSet();
+        var used = Nodes.Select(n => n.ImageId).Append(NodeDefaults.ImageId).Append(Background.ImageId).Where(id => id is not null).ToHashSet();
         foreach (var id in Images.Keys.Where(k => !used.Contains(k)).ToList())
         {
             Images.Remove(id);
