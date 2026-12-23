@@ -239,6 +239,155 @@ public sealed class CustomMapStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_map_saved_before_link_routes_keeps_its_midpoint_and_map_wide_arrows()
+    {
+        // Synthetic .map written before core#160: no waypoints, routing or arrows.
+        const string legacy = """
+            {
+              "formatVersion": 1,
+              "id": "legacymap",
+              "name": "Legacy",
+              "reverseArrows": true,
+              "nodes": [ { "id": "a", "x": 0, "y": 0 }, { "id": "b", "x": 100, "y": 0 } ],
+              "edges": [ { "id": "e", "node1Id": "a", "node2Id": "b", "midX": 50, "midY": 40 } ]
+            }
+            """;
+
+        var map = CustomMapSerializer.Deserialize(legacy);
+        var edge = Assert.Single(map.Edges);
+
+        Assert.Equal((50, 40), (edge.MidX, edge.MidY));
+        Assert.Empty(edge.Waypoints);
+        Assert.Equal(CustomMapRouting.Direct, edge.Routing);
+        Assert.Equal(CustomMapArrows.MapDefault, edge.Arrows);
+        Assert.Equal(CustomMapArrows.Outwards, map.ArrowsOf(edge));
+
+        map.ReverseArrows = false;
+        Assert.Equal(CustomMapArrows.Inwards, map.ArrowsOf(edge));
+
+        // Saving it again leaves it readable by the version that wrote it.
+        Assert.Contains("\"formatVersion\": 1,", CustomMapSerializer.Serialize(map));
+    }
+
+    [Fact]
+    public void Link_routes_and_arrows_round_trip_through_save_clone_and_export()
+    {
+        var map = SampleMap();
+        map.Edges[0].Waypoints.AddRange([new(150, 40), new(300.5, -20), new(150, 40)]);
+        map.Edges[0].Routing = CustomMapRouting.RightAngles;
+        map.Edges[0].Arrows = CustomMapArrows.None;
+        map.EdgeDefaults.Arrows = CustomMapArrows.Outwards;
+        _store.Save(map);
+
+        var loaded = _store.Load(map.Id)!;
+        var clone = loaded.Clone();
+        var exported = Path.Combine(_folder, "exported.map");
+        _store.Export(map.Id, exported);
+        var imported = _store.Import(exported);
+
+        foreach (var copy in new[] { loaded, clone, imported })
+        {
+            Assert.Equal([new(150, 40), new(300.5, -20), new(150, 40)], copy.Edges[0].Waypoints);
+            Assert.Equal((250, 100), (copy.Edges[0].MidX, copy.Edges[0].MidY));
+            Assert.Equal(CustomMapRouting.RightAngles, copy.Edges[0].Routing);
+            Assert.Equal(CustomMapArrows.None, copy.ArrowsOf(copy.Edges[0]));
+            Assert.Equal(CustomMapArrows.Outwards, copy.EdgeDefaults.Arrows);
+        }
+
+        // The clone is its own: editing its bends leaves the original's alone.
+        clone.Edges[0].Waypoints.Clear();
+        Assert.Equal(3, loaded.Edges[0].Waypoints.Count);
+    }
+
+    public static TheoryData<Action<CustomMapDocument>> RouteAndArrowChanges => new()
+    {
+        map => map.Edges[0].Waypoints.Add(new(1, 2)),
+        map => map.Edges[0].Routing = CustomMapRouting.RightAngles,
+        map => map.Edges[0].Arrows = CustomMapArrows.None,
+        map => map.EdgeDefaults.Routing = CustomMapRouting.RightAngles,
+    };
+
+    [Theory]
+    [MemberData(nameof(RouteAndArrowChanges))]
+    public void Only_a_map_that_uses_routes_or_arrows_is_closed_to_older_versions(Action<CustomMapDocument> change)
+    {
+        var map = SampleMap();
+        CustomMapSerializer.Serialize(map);
+        Assert.Equal(1, map.FormatVersion);
+
+        // Version 1 readers refuse anything above 1, so they can't drop it on save.
+        change(map);
+        Assert.Equal(2, CustomMapSerializer.Deserialize(CustomMapSerializer.Serialize(map)).FormatVersion);
+    }
+
+    [Fact]
+    public void Resetting_a_route_straightens_the_link_keeps_its_arrows_and_reopens_the_file_to_older_versions()
+    {
+        var map = SampleMap();
+        var edge = map.Edges[0];
+        edge.Waypoints.Add(new(10, 20));
+        edge.Routing = CustomMapRouting.RightAngles;
+        (edge.MidX, edge.MidY) = (7, 9);
+        CustomMapSerializer.Serialize(map);
+        Assert.Equal(2, map.FormatVersion);
+
+        edge.ResetRoute(map.Nodes[0], map.Nodes[1]);
+        Assert.Empty(edge.Waypoints);
+        Assert.Equal(CustomMapRouting.Direct, edge.Routing);
+        Assert.Equal((250, 100), (edge.MidX, edge.MidY));
+        CustomMapSerializer.Serialize(map);
+        Assert.Equal(1, map.FormatVersion);
+
+        edge.Arrows = CustomMapArrows.None;
+        edge.ResetRoute(map.Nodes[0], map.Nodes[1]);
+        Assert.Equal(CustomMapArrows.None, edge.Arrows);
+    }
+
+    [Theory]
+    [InlineData("""{ "x": 1e999, "y": 0 }""")]
+    [InlineData("""{ "x": 0, "y": -2000000 }""")]
+    [InlineData("""{ "x": 5 }""")]
+    [InlineData("""{ "x": "left", "y": 0 }""")]
+    [InlineData("null")]
+    public void A_bend_without_a_real_position_is_refused(string waypoint)
+    {
+        var json = $$"""
+            {
+              "formatVersion": 2, "id": "damaged", "name": "Damaged",
+              "nodes": [ { "id": "a" }, { "id": "b" } ],
+              "edges": [ { "id": "e", "node1Id": "a", "node2Id": "b", "waypoints": [ {{waypoint}} ] } ]
+            }
+            """;
+
+        Assert.Throws<CustomMapFormatException>(() => CustomMapSerializer.Deserialize(json));
+    }
+
+    [Fact]
+    public void A_map_with_an_invalid_position_is_not_saved_over_the_good_one()
+    {
+        var map = SampleMap();
+        _store.Save(map);
+        map.Edges[0].Waypoints.Add(new(double.NaN, 0));
+
+        Assert.Throws<CustomMapFormatException>(() => _store.Save(map));
+        Assert.Empty(_store.Load(map.Id)!.Edges[0].Waypoints);
+    }
+
+    [Fact]
+    public void A_null_bend_list_reads_as_none_and_new_links_take_the_look_but_not_the_bends()
+    {
+        var read = CustomMapSerializer.Deserialize("""
+            { "id": "m", "nodes": [ { "id": "a" }, { "id": "b" } ], "edges": [ { "node1Id": "a", "node2Id": "b", "waypoints": null } ] }
+            """);
+        Assert.Empty(read.Edges[0].Waypoints);
+
+        var edge = new CustomMapEdge { Routing = CustomMapRouting.RightAngles, Arrows = CustomMapArrows.Outwards, Waypoints = [new(1, 2)] }.CopyStyle();
+        Assert.Equal(CustomMapRouting.RightAngles, edge.Routing);
+        Assert.Equal(CustomMapArrows.Outwards, edge.Arrows);
+        Assert.Empty(edge.Waypoints);
+    }
+
+    [Fact]
     public void Deleting_removes_the_file()
     {
         var map = SampleMap();

@@ -21,9 +21,26 @@ public static class CustomMapSerializer
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    public static string Serialize(CustomMapDocument document) => JsonSerializer.Serialize(document, Options);
+    /// <summary>Further out than any map reaches (its area is at most 20000 × 20000), so anything beyond is a damaged file.</summary>
+    private const double MaxWaypointCoordinate = 1_000_000;
 
-    /// <exception cref="CustomMapFormatException">Not a map file, or one from a newer version of the app.</exception>
+    /// <summary>Writes the map in the oldest format that holds everything on it - see <see cref="CustomMapDocument.RequiredFormatVersion"/>.</summary>
+    /// <exception cref="CustomMapFormatException">Something on the map isn't at a real position - refused here, as the file couldn't be read back.</exception>
+    public static string Serialize(CustomMapDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        CheckCoordinates(document);
+
+        // A version from the future is left alone, so it's still refused when read.
+        if (document.FormatVersion <= CustomMapDocument.CurrentFormatVersion)
+        {
+            document.FormatVersion = document.RequiredFormatVersion;
+        }
+
+        return JsonSerializer.Serialize(document, Options);
+    }
+
+    /// <exception cref="CustomMapFormatException">Not a map file, a damaged one, or one from a newer version of the app.</exception>
     public static CustomMapDocument Deserialize(string json)
     {
         CustomMapDocument? document;
@@ -47,7 +64,21 @@ public static class CustomMapSerializer
         }
 
         Normalise(document);
+        CheckCoordinates(document);
         return document;
+    }
+
+    /// <summary>A position that isn't a real number would silently break the drawing of everything near it, so the map is refused instead.</summary>
+    private static void CheckCoordinates(CustomMapDocument document)
+    {
+        var valid = document.Nodes.All(n => double.IsFinite(n.X) && double.IsFinite(n.Y))
+            && document.Edges.Append(document.EdgeDefaults).All(e => double.IsFinite(e.MidX) && double.IsFinite(e.MidY)
+                && e.Waypoints.All(w => w is not null && Math.Abs(w.X) <= MaxWaypointCoordinate && Math.Abs(w.Y) <= MaxWaypointCoordinate));
+
+        if (!valid)
+        {
+            throw new CustomMapFormatException("This map can't be used: a node or link on it has an invalid position.");
+        }
     }
 
     /// <summary>Fills anything a hand-edited or older file left out, and drops links to nodes that don't exist.</summary>
@@ -64,6 +95,10 @@ public static class CustomMapSerializer
         document.Nodes ??= new List<CustomMapNode>();
         document.Edges ??= new List<CustomMapEdge>();
         document.Images ??= new Dictionary<string, CustomMapImage>();
+        foreach (var edge in document.Edges.Append(document.EdgeDefaults))
+        {
+            edge.Waypoints ??= new List<CustomMapPoint>();
+        }
 
         var nodeIds = document.Nodes.Select(n => n.Id).ToHashSet();
         document.Edges.RemoveAll(e => !nodeIds.Contains(e.Node1Id) || !nodeIds.Contains(e.Node2Id) || e.Node1Id == e.Node2Id);
