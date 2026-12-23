@@ -38,7 +38,7 @@ internal sealed partial class AdvisoryFeeds(HttpClient http, TimeProvider time, 
         var total = resume.TotalResults;
         while (total is null || records.Count < total)
         {
-            var page = await GetNvdPageAsync(applicability.CpeName, records.Count, token).ConfigureAwait(false);
+            var page = await GetNvdPageAsync(applicability, records.Count, token).ConfigureAwait(false);
             if (page is null)
             {
                 return new NvdLookup(total, records.ToImmutable(), applicability);
@@ -128,10 +128,14 @@ internal sealed partial class AdvisoryFeeds(HttpClient http, TimeProvider time, 
         return entries.ToImmutable();
     }
 
-    private async Task<NvdPage?> GetNvdPageAsync(string cpe, int start, CancellationToken token)
+    private async Task<NvdPage?> GetNvdPageAsync(NvdApplicability applicability, int start, CancellationToken token)
     {
-        var uri = FormattableString.Invariant(
-            $"{NvdEndpoint}?cpeName={Uri.EscapeDataString(cpe)}&startIndex={start}&resultsPerPage=2000");
+        // Every CVE for a product is far larger than those for one release: about 13 MB for 500 IOS XE
+        // CVEs. The smaller page keeps each response inside the client's size and time limits.
+        var (filter, size) = applicability.Inferred
+            ? ($"virtualMatchString={Uri.EscapeDataString(CpeIdentity.Read(applicability.CpeName)!.Product.CatalogueQuery)}", 500)
+            : ($"cpeName={Uri.EscapeDataString(applicability.CpeName)}", 2000);
+        var uri = FormattableString.Invariant($"{NvdEndpoint}?{filter}&startIndex={start}&resultsPerPage={size}");
         var page = await GetAsync<NvdResponse>(uri, isNvd: true, token).ConfigureAwait(false);
         if (page is null || page.StartIndex != start || page.TotalResults < 0 ||
             page.Vulnerabilities.IsDefault || page.Vulnerabilities.Length > Math.Max(0, page.TotalResults - start) ||
@@ -258,7 +262,7 @@ internal sealed partial class AdvisoryFeeds(HttpClient http, TimeProvider time, 
     [GeneratedRegex(@"\ACVE-[0-9]{4}-[0-9]{4,}\z", RegexOptions.CultureInvariant)]
     private static partial Regex CveId();
 
-    [GeneratedRegex(@"\A[a-z0-9][a-z0-9._-]{0,63}\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\A[a-z0-9][a-z0-9._/()+&-]{0,63}\z", RegexOptions.CultureInvariant)]
     private static partial Regex CpeName();
 
     private interface IPagedResponse<T>

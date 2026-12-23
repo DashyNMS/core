@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.RegularExpressions;
 using DesktopNMS.Core.Configuration;
 using DesktopNMS.Core.Models;
 
@@ -9,7 +10,7 @@ public interface IAdvisorySnapshotProvider
     AdvisorySnapshot Snapshot { get; }
 }
 
-public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposable
+public sealed partial class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposable
 {
     public const string ConsentDisclosure =
         "Vulnerability checks send the mapped vendor, product and firmware version directly to NIST's National Vulnerability Database (NVD).";
@@ -133,7 +134,7 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
 
             var definitions = ActiveDefinitions;
             _queries = [.. visible.Select(device => FirmwareMapping.MapDetailed(device, definitions))
-                .Select(mapping => mapping.Firmware?.Query).OfType<AdvisoryQuery>().Distinct()];
+                .SelectMany(mapping => mapping.Firmware?.Queries ?? []).Distinct()];
             if (_activeQuery is not null && !_queries.Contains(_activeQuery))
             {
                 CancelRefresh();
@@ -317,7 +318,22 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
             var matches = names.DistinctBy(cpe => cpe.Name, StringComparer.OrdinalIgnoreCase).Take(2).ToArray();
             if (matches.Length != 1)
             {
-                return new NvdLookup(0, []);
+                // With two possible products the release can't say which one the device runs.
+                if (query.Alternate is not null || !(query.CompareRanges || DottedNumber().IsMatch(query.Version)) ||
+                    query.Product.Release(query.Version, query.Update) is not { } release)
+                {
+                    return new NvdLookup(0, []);
+                }
+
+                applicability = new NvdApplicability(release.Name, [], [], Inferred: true);
+                if (completed.TryGetValue(query.Product.CatalogueQuery, out var product))
+                {
+                    return KeepRelevant(product, applicability);
+                }
+
+                pending = pending with { Applicability = applicability };
+                checkpoint(pending);
+                return await LookupProductAsync(applicability, pending, completed, checkpoint, token).ConfigureAwait(false);
             }
 
             var identity = matches[0];
@@ -336,6 +352,11 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
             checkpoint(pending);
         }
 
+        if (applicability.Inferred)
+        {
+            return await LookupProductAsync(applicability, pending, completed, checkpoint, token).ConfigureAwait(false);
+        }
+
         var result = await _feeds.LookupAsync(applicability, pending, checkpoint, token).ConfigureAwait(false);
         if (result.IsComplete)
         {
@@ -344,6 +365,35 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
 
         return result;
     }
+
+    /// <summary>Reads every CVE for the product once per refresh, however many of its releases are in use.</summary>
+    private async Task<NvdLookup> LookupProductAsync(NvdApplicability applicability, NvdLookup pending,
+        Dictionary<string, NvdLookup> completed, Action<NvdLookup> checkpoint, CancellationToken token)
+    {
+        var result = await _feeds.LookupAsync(applicability, pending, checkpoint, token).ConfigureAwait(false);
+        if (!result.IsComplete || CpeIdentity.Read(applicability.CpeName) is not { } release)
+        {
+            return result;
+        }
+
+        completed[release.Product.CatalogueQuery] = result;
+        return KeepRelevant(result, applicability);
+    }
+
+    /// <summary>
+    /// Drops the product's CVEs that can't apply to this release, so the cache doesn't hold thousands of
+    /// them. Leaving the hardware out keeps any that depend on it.
+    /// </summary>
+    private static NvdLookup KeepRelevant(NvdLookup product, NvdApplicability applicability)
+    {
+        var release = CpeIdentity.Read(applicability.CpeName)!;
+        ImmutableArray<NvdAdvisory> relevant = [.. product.Advisories.Where(advisory =>
+            AdvisoryMatcher.Match(null, release, applicability, advisory, null) is not null)];
+        return new NvdLookup(relevant.Length, relevant, applicability);
+    }
+
+    [GeneratedRegex(@"\A[0-9]+(\.[0-9]+)+\z", RegexOptions.CultureInvariant)]
+    private static partial Regex DottedNumber();
 
     private async Task RefreshKevAsync(bool manual, CancellationTokenSource operation)
     {
@@ -422,7 +472,7 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
             {
                 var definitions = ActiveDefinitions;
                 _queries = [.. _devices.Select(device => FirmwareMapping.MapDetailed(device, definitions))
-                    .Select(mapping => mapping.Firmware?.Query).OfType<AdvisoryQuery>().Distinct()];
+                    .SelectMany(mapping => mapping.Firmware?.Queries ?? []).Distinct()];
                 if (_activeQuery is not null && !_queries.Contains(_activeQuery))
                 {
                     CancelRefresh();
@@ -464,31 +514,56 @@ public sealed class AdvisoryRefreshService : IAdvisorySnapshotProvider, IDisposa
             return new DeviceAdvisoryResult(device.DeviceId, status, null, false, [], os, reason);
         }
 
-        var source = lookups.GetValueOrDefault(firmware.Query);
-        if (source?.LastComplete is not { } complete)
+        var caveats = firmware.Caveats.IsDefault ? [] : firmware.Caveats;
+
+        var sources = firmware.Queries.Select(query => (Query: query, Lookup: lookups.GetValueOrDefault(query))).ToArray();
+        if (sources.Any(source => source.Lookup?.LastComplete is null))
         {
             return new DeviceAdvisoryResult(device.DeviceId, DeviceAdvisoryStatus.DataUnavailable, null, false, [], os,
-                "Vulnerability lookup data is not yet available for this release.");
+                "Vulnerability lookup data is not yet available for this release.") { Caveats = caveats };
         }
 
-        if (complete.Applicability is not { } applicability ||
-            CpeIdentity.Read(applicability.CpeName) is not { } identity)
+        // The oldest of the lookups is how old the combined result is.
+        var retrievedAt = sources.Min(source => source.Lookup!.LastComplete!.RetrievedAt);
+        var isCurrent = sources.All(source => source.Lookup!.LatestComplete);
+        var evidence = sources.Select(source => (source.Query, source.Lookup!.LastComplete!.Advisories,
+            Applicability: source.Lookup.LastComplete.Applicability,
+            Release: CpeIdentity.Read(source.Lookup.LastComplete.Applicability?.CpeName))).ToArray();
+        if (evidence.Any(item => item.Release is null))
         {
             return new DeviceAdvisoryResult(device.DeviceId, DeviceAdvisoryStatus.Unresolved,
-                complete.RetrievedAt, source.LatestComplete, [], os,
-                "NVD did not return a unique CPE entry for this firmware release.");
+                retrievedAt, isCurrent, [], os,
+                "NVD did not return a unique CPE entry for this firmware release.") { Caveats = caveats };
         }
 
-        var advisories = complete.Advisories
-            .Select(advisory => AdvisoryMatcher.Match(firmware.Hardware, identity, applicability, advisory, _state.Kev))
+        if (evidence.All(item => item.Applicability!.Inferred))
+        {
+            caveats = caveats.Add(VulnerabilityCaveat.ReleaseNotListed);
+        }
+
+        var advisories = evidence
+            .SelectMany(item => item.Advisories.Select(advisory => AdvisoryMatcher.Match(
+                firmware.HardwareFor(item.Query), item.Release!, item.Applicability!, advisory, _state.Kev)))
             .OfType<DeviceAdvisory>()
-            .OrderBy(a => a.CveId, StringComparer.Ordinal)
+            .GroupBy(advisory => advisory.CveId, StringComparer.Ordinal)
+            .OrderBy(group => group.Key, StringComparer.Ordinal)
+            .Select(Merge)
             .ToImmutableArray();
         status = advisories.Any(a => a.Applicability == AdvisoryApplicability.PotentialMatch)
             ? DeviceAdvisoryStatus.PotentialMatches
             : advisories.Length > 0 ? DeviceAdvisoryStatus.Unresolved : DeviceAdvisoryStatus.NoKnownMatches;
-        return new DeviceAdvisoryResult(device.DeviceId, status,
-            complete.RetrievedAt, source.LatestComplete, advisories, os, null);
+        return new DeviceAdvisoryResult(device.DeviceId, status, retrievedAt, isCurrent, advisories, os, null) { Caveats = caveats };
+    }
+
+    /// <summary>One CVE can name the product several ways. A name that matches outweighs one that can't tell.</summary>
+    private static DeviceAdvisory Merge(IGrouping<string, DeviceAdvisory> sameCve)
+    {
+        var best = sameCve.MinBy(advisory => advisory.Applicability)!;
+        return best with
+        {
+            MatchedRanges = [.. sameCve.Where(advisory => advisory.Applicability == best.Applicability)
+                .SelectMany(advisory => advisory.MatchedRanges).Distinct()],
+        };
     }
 
     private static bool IsDue(DateTimeOffset? lastAttempt, DateTimeOffset now) =>

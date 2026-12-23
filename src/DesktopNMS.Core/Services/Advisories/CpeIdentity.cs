@@ -74,5 +74,9 @@ internal sealed record CpeIdentity(string Name, ImmutableArray<string> Fields)
     }
 }
 
+/// <param name="Inferred">
+/// NVD's dictionary doesn't list the release, so NVD can't say which ranges contain it and
+/// <see cref="AdvisoryMatcher"/> compares the version itself.
+/// </param>
 internal sealed record NvdApplicability(
-    string CpeName, ImmutableHashSet<Guid> Included, ImmutableHashSet<Guid> Excluded);
+    string CpeName, ImmutableHashSet<Guid> Included, ImmutableHashSet<Guid> Excluded, bool Inferred = false);

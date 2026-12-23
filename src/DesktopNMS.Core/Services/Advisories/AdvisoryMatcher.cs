@@ -97,7 +97,7 @@ internal static class AdvisoryMatcher
         var fields = criterion.Fields;
         var identity = criterion.Product;
         var isHardware = identity.Part == "h";
-        if (identity.Part is not ("h" or "o"))
+        if (identity.Part is not ("h" or "o") && identity != installed.Product)
         {
             return UnknownProduct;
         }
@@ -119,7 +119,7 @@ internal static class AdvisoryMatcher
         var condition = isHardware
             ? !hasVersionBounds && (fields[3] is "*" or "-") && fields.Skip(4).All(value => value == "*")
                 ? Truth.Yes : Truth.Unknown
-            : VersionMatches(installed, applicability, criterion, item.MatchCriteriaId, hasVersionBounds);
+            : VersionMatches(installed, applicability, criterion, item, hasVersionBounds);
         var range = new AdvisoryRange(item.Criteria, item.VersionStartIncluding, item.VersionStartExcluding,
             item.VersionEndIncluding, item.VersionEndExcluding);
         return new Evaluation(condition, item.Vulnerable ? condition : Truth.No,
@@ -128,9 +128,9 @@ internal static class AdvisoryMatcher
     }
 
     private static Truth VersionMatches(CpeIdentity installed, NvdApplicability applicability,
-        CpeIdentity criterion, Guid? matchId, bool hasVersionBounds)
+        CpeIdentity criterion, NvdCriterion item, bool hasVersionBounds)
     {
-        if (matchId is { } id)
+        if (item.MatchCriteriaId is { } id)
         {
             if (applicability.Included.Contains(id))
             {
@@ -142,15 +142,75 @@ internal static class AdvisoryMatcher
             }
         }
 
+        if (applicability.Inferred)
+        {
+            return InferredMatch(installed, criterion, item, hasVersionBounds);
+        }
+
         if (hasVersionBounds || criterion.Fields.Skip(5).Any(value => value != "*") ||
             (criterion.Version != "*" && criterion.Version.Any(c => c is '*' or '?')))
         {
             return Truth.Unknown;
         }
 
+        return ReleaseMatches(installed, criterion);
+    }
+
+    /// <summary>
+    /// Compares a release that NVD's dictionary doesn't list. A version outside the range rules the
+    /// criterion out whatever its other attributes say; those only matter once the version fits.
+    /// </summary>
+    private static Truth InferredMatch(
+        CpeIdentity installed, CpeIdentity criterion, NvdCriterion item, bool hasVersionBounds)
+    {
+        if (criterion.Version != "*" && (hasVersionBounds || criterion.Version.Any(c => c is '*' or '?')))
+        {
+            return Truth.Unknown;
+        }
+
+        var matches = hasVersionBounds ? WithinRange(installed, item)
+            : criterion.Version != "*" && FirmwareVersion.Compare(installed.Version, criterion.Version) == 0
+                ? UpdateMatches(installed, criterion)
+                : ReleaseMatches(installed, criterion);
+        return matches == Truth.Yes && criterion.Fields.Skip(5).Any(value => value != "*") ? Truth.Unknown : matches;
+    }
+
+    private static Truth WithinRange(CpeIdentity installed, NvdCriterion item)
+    {
+        return new[]
+        {
+            Satisfies(item.VersionStartIncluding, order => order >= 0),
+            Satisfies(item.VersionStartExcluding, order => order > 0),
+            Satisfies(item.VersionEndIncluding, order => order <= 0),
+            Satisfies(item.VersionEndExcluding, order => order < 0),
+        }.Min();
+
+        Truth Satisfies(string? bound, Func<int, bool> test)
+        {
+            if (bound is null)
+            {
+                return Truth.Yes;
+            }
+
+            var order = FirmwareVersion.Compare(installed.Version, bound);
+            if (order is null or 0 && installed.Update is not ("*" or "-"))
+            {
+                // The bound may name an update of the same release, such as 21.4r3-s5.
+                order = FirmwareVersion.Compare(installed.Version + installed.Update, bound);
+            }
+
+            return order is not { } known ? Truth.Unknown : test(known) ? Truth.Yes : Truth.No;
+        }
+    }
+
+    private static Truth UpdateMatches(CpeIdentity installed, CpeIdentity criterion) =>
+        criterion.Update == "*" || criterion.Update == installed.Update ? Truth.Yes : Truth.Unknown;
+
+    private static Truth ReleaseMatches(CpeIdentity installed, CpeIdentity criterion)
+    {
         if (criterion.Version == "*" || criterion.Version == installed.Version)
         {
-            return criterion.Update == "*" || criterion.Update == installed.Update ? Truth.Yes : Truth.Unknown;
+            return UpdateMatches(installed, criterion);
         }
 
         return ((criterion.Update is "*" or "-") && installed.Describes(criterion.Version)) ||
