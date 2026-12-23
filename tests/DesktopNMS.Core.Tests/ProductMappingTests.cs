@@ -231,6 +231,27 @@ public sealed class ProductMappingTests : IDisposable
     }
 
     [Fact]
+    public async Task A_match_beside_a_name_nvd_cannot_identify_is_current_but_partial()
+    {
+        // Two candidate products that both lack the release can't be told apart; the other name still matches.
+        const string product = """{"part": "o", "vendor": "example", "product": "exampleos"}""";
+        var definitions = Definitions
+            .Replace($"[{product}]", $$"""[{{product}}, {"part": "o", "vendor": "example", "product": "secondos"}]""", StringComparison.Ordinal)
+            .Replace("\"productNames\": [", $$"""
+                "productNames": [
+                {"product": {{product}}, "alsoKnownAs": [{"part": "o", "vendor": "old", "product": "exampleos"}]},
+                """, StringComparison.Ordinal);
+        using var http = Nvd("cpe:2.3:o:old:exampleos:*:*:*:*:*:*:*:*", "2.0");
+        using var service = await RefreshAsync(http, [new Device { DeviceId = 1, Os = "exampleos", Version = "1.0" }], definitions);
+
+        var result = Assert.Single(service.Snapshot.Devices);
+        Assert.Equal(DeviceAdvisoryStatus.PotentialMatches, result.Status);
+        Assert.NotNull(result.StatusReason);
+        Assert.True(result.IsCurrent);
+        Assert.True(service.Snapshot.HasPartialCoverage);
+    }
+
+    [Fact]
     public async Task A_product_that_gains_a_name_keeps_showing_its_earlier_evidence()
     {
         const string listed = "cpe:2.3:o:example:exampleos:1.0:*:*:*:*:*:*:*";
@@ -352,9 +373,10 @@ public sealed class ProductMappingTests : IDisposable
         return store;
     }
 
-    private async Task<AdvisoryRefreshService> RefreshAsync(HttpClient http, Device[] devices)
+    private async Task<AdvisoryRefreshService> RefreshAsync(
+        HttpClient http, Device[] devices, string definitions = Definitions)
     {
-        using var store = await StoreAsync(http);
+        using var store = await StoreAsync(http, definitions);
         Assert.NotEmpty(store.GetCoverage());
         Assert.True(store.PreviewMapping("exampleos", null, "1.0").IsMapped);
         var service = new AdvisoryRefreshService(_directory, "account", "server",

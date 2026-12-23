@@ -494,7 +494,8 @@ public sealed partial class AdvisoryRefreshService : IAdvisorySnapshotProvider, 
         var definitions = ActiveDefinitions;
         var lookups = _state.Lookups.ToDictionary(entry => entry.Query);
         ImmutableArray<DeviceAdvisoryResult> devices = [.. _devices.Select(device => BuildDeviceResult(device, lookups, definitions))];
-        var partial = !_inventoryComplete || devices.Any(d => !d.IsCurrent ||
+        // A reason alongside matches means another of the product's names has no answer.
+        var partial = !_inventoryComplete || devices.Any(d => !d.IsCurrent || d.StatusReason is not null ||
             d.Status == DeviceAdvisoryStatus.Unresolved ||
             d.Advisories.Any(a => a.Applicability == AdvisoryApplicability.Unresolved)) ||
             (devices.Any(d => d.SourceRetrievedAt is not null) && !_state.LatestKevComplete);
