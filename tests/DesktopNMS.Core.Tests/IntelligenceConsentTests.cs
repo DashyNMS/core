@@ -35,6 +35,7 @@ public sealed class IntelligenceConsentTests
     [Theory]
     [InlineData(2)] // Before the agent providers.
     [InlineData(3)] // Before firmware vulnerabilities.
+    [InlineData(4)] // Before local and self-hosted models.
     public void An_earlier_notice_is_asked_again(int accepted)
     {
         var settings = new AppSettings { IntelligenceConsentGiven = true, IntelligenceConsentVersion = accepted };
