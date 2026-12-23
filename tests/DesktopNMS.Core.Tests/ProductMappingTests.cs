@@ -201,6 +201,72 @@ public sealed class ProductMappingTests : IDisposable
     }
 
     [Theory]
+    [InlineData("example", DeviceAdvisoryStatus.PotentialMatches)]
+    [InlineData("old", DeviceAdvisoryStatus.DataUnavailable)]
+    public async Task A_failed_name_keeps_the_other_names_matches_and_never_reports_none(
+        string answering, DeviceAdvisoryStatus expected)
+    {
+        // Only the main name has a CVE, so the old name answering alone finds nothing.
+        using var http = new HttpClient(new FeedHandler((request, _) =>
+        {
+            var query = Uri.UnescapeDataString(request.RequestUri!.Query);
+            return Task.FromResult(request.RequestUri.AbsolutePath switch
+            {
+                "/rest/json/cpes/2.0" => Ok(CpeCatalogue()),
+                "/rest/json/cves/2.0" when !query.Contains($":{answering}:", StringComparison.Ordinal) =>
+                    new HttpResponseMessage(System.Net.HttpStatusCode.NotFound),
+                "/rest/json/cves/2.0" when answering == "example" => Ok(Cves("cpe:2.3:a:example:wall:*:*:*:*:*:*:*:*", "2.0")),
+                "/rest/json/cves/2.0" => Ok("""{"startIndex":0,"totalResults":0,"vulnerabilities":[]}"""),
+                _ => Ok(KevFeed),
+            });
+        }));
+        using var service = await RefreshAsync(http,
+            [new Device { DeviceId = 1, Os = "examplewall", Hardware = "Virtual", Version = "1.0" }]);
+
+        var result = Assert.Single(service.Snapshot.Devices);
+        Assert.Equal(expected, result.Status);
+        Assert.False(result.IsCurrent);
+        Assert.NotNull(result.StatusReason);
+        Assert.True(service.Snapshot.HasPartialCoverage);
+    }
+
+    [Fact]
+    public async Task A_product_that_gains_a_name_keeps_showing_its_earlier_evidence()
+    {
+        const string listed = "cpe:2.3:o:example:exampleos:1.0:*:*:*:*:*:*:*";
+        using var http = new HttpClient(new FeedHandler((request, _) => Task.FromResult(Ok(request.RequestUri!.AbsolutePath switch
+        {
+            "/rest/json/cpes/2.0" => CpeCatalogue(listed),
+            "/rest/json/cpematch/2.0" => CpeMatches(),
+            "/rest/json/cves/2.0" => Cves(listed, null),
+            _ => KevFeed,
+        }))));
+        Device[] devices = [new Device { DeviceId = 1, Os = "exampleos", Version = "1.0" }];
+        using (var service = await RefreshAsync(http, devices))
+        {
+            Assert.True(Assert.Single(service.Snapshot.Devices).IsCurrent);
+        }
+
+        var renamed = Definitions.Replace("\"productNames\": [", """
+            "productNames": [
+            {
+              "product": {"part": "o", "vendor": "example", "product": "exampleos"},
+              "alsoKnownAs": [{"part": "o", "vendor": "old", "product": "exampleos"}]
+            },
+            """, StringComparison.Ordinal);
+        using var offline = new HttpClient(new FeedHandler((_, _) => throw new HttpRequestException()));
+        using var store = await StoreAsync(offline, renamed);
+        using var restarted = new AdvisoryRefreshService(_directory, "account", "server",
+            new AdvisoryFeeds(offline, TimeProvider.System, TimeSpan.Zero), TimeProvider.System, store);
+        restarted.UpdateVisibleDevices(devices, true);
+        await restarted.RefreshAsync();
+
+        var result = Assert.Single(restarted.Snapshot.Devices);
+        Assert.Equal(DeviceAdvisoryStatus.PotentialMatches, result.Status);
+        Assert.False(result.IsCurrent);
+    }
+
+    [Theory]
     [InlineData("1.0", DeviceAdvisoryStatus.PotentialMatches)]
     [InlineData("1.0b", DeviceAdvisoryStatus.Unresolved)]
     public async Task Compares_an_unlisted_firmware_release_only_when_it_is_dotted_numbers(
@@ -231,6 +297,11 @@ public sealed class ProductMappingTests : IDisposable
         Assert.Null(Match("3.0", lts));
         Assert.Equal(AdvisoryApplicability.Unresolved, Match("1.0", lts)?.Applicability);
 
+        // The same goes for an update that the device doesn't report.
+        const string servicePack = "cpe:2.3:a:example:wall:*:sp1:*:*:*:*:*:*";
+        Assert.Null(Match("3.0", servicePack));
+        Assert.Equal(AdvisoryApplicability.Unresolved, Match("1.0", servicePack)?.Applicability);
+
         static DeviceAdvisory? Match(string version, string criteria)
         {
             var release = new CpeProduct("a", "example", "wall").Release(version, null)!;
@@ -256,9 +327,9 @@ public sealed class ProductMappingTests : IDisposable
             _ => KevFeed,
         }))));
 
-    private static string Cves(string criteria, string fixedIn, string? hardware = null)
+    private static string Cves(string criteria, string? fixedIn, string? hardware = null)
     {
-        var node = Node($$"""{"criteria":"{{criteria.Replace(@"\", @"\\", StringComparison.Ordinal)}}","vulnerable":true,"versionEndExcluding":"{{fixedIn}}"}""");
+        var node = Node($$"""{"criteria":"{{criteria.Replace(@"\", @"\\", StringComparison.Ordinal)}}","vulnerable":true{{(fixedIn is null ? "" : $",\"versionEndExcluding\":\"{fixedIn}\"")}}}""");
         var nodes = hardware is null ? node : node + "," + Node($$"""{"criteria":"{{hardware}}","vulnerable":false}""");
         return $$"""
             {"startIndex":0,"totalResults":1,"vulnerabilities":[{"cve":{
@@ -271,10 +342,10 @@ public sealed class ProductMappingTests : IDisposable
         static string Node(string match) => $$"""{"operator":"OR","negate":false,"cpeMatch":[{{match}}]}""";
     }
 
-    private async Task<VulnerabilityDefinitionStore> StoreAsync(HttpClient http)
+    private async Task<VulnerabilityDefinitionStore> StoreAsync(HttpClient http, string definitions = Definitions)
     {
         var custom = Path.Combine(_directory, "custom.json");
-        await File.WriteAllTextAsync(custom, Definitions);
+        await File.WriteAllTextAsync(custom, definitions);
         var store = new VulnerabilityDefinitionStore(new VulnerabilityDefinitionPaths(
             Path.Combine(_directory, "definitions.json"), Path.Combine(_directory, "definitions")), http);
         await store.ConfigureAsync(new VulnerabilityDefinitionOptions { AutoRefresh = false, CustomDefinitionsPath = custom });

@@ -516,43 +516,61 @@ public sealed partial class AdvisoryRefreshService : IAdvisorySnapshotProvider, 
 
         var caveats = firmware.Caveats.IsDefault ? [] : firmware.Caveats;
 
-        var sources = firmware.Queries.Select(query => (Query: query, Lookup: lookups.GetValueOrDefault(query))).ToArray();
-        if (sources.Any(source => source.Lookup?.LastComplete is null))
+        var sources = firmware.Queries.Select(query => (Query: query, Lookup: FindLookup(query, lookups))).ToArray();
+        var available = sources.Where(source => source.Lookup?.LastComplete is not null)
+            .Select(source => (source.Query, Lookup: source.Lookup!, Evidence: source.Lookup!.LastComplete!)).ToArray();
+        if (available.Length == 0)
         {
             return new DeviceAdvisoryResult(device.DeviceId, DeviceAdvisoryStatus.DataUnavailable, null, false, [], os,
                 "Vulnerability lookup data is not yet available for this release.") { Caveats = caveats };
         }
 
         // The oldest of the lookups is how old the combined result is.
-        var retrievedAt = sources.Min(source => source.Lookup!.LastComplete!.RetrievedAt);
-        var isCurrent = sources.All(source => source.Lookup!.LatestComplete);
-        var evidence = sources.Select(source => (source.Query, source.Lookup!.LastComplete!.Advisories,
-            Applicability: source.Lookup.LastComplete.Applicability,
-            Release: CpeIdentity.Read(source.Lookup.LastComplete.Applicability?.CpeName))).ToArray();
-        if (evidence.Any(item => item.Release is null))
-        {
-            return new DeviceAdvisoryResult(device.DeviceId, DeviceAdvisoryStatus.Unresolved,
-                retrievedAt, isCurrent, [], os,
-                "NVD did not return a unique CPE entry for this firmware release.") { Caveats = caveats };
-        }
-
-        if (evidence.All(item => item.Applicability!.Inferred))
+        var retrievedAt = available.Min(source => source.Evidence.RetrievedAt);
+        var isCurrent = available.Length == sources.Length && available.All(source => source.Lookup.LatestComplete);
+        var matches = available
+            .Select(source => (source.Query, source.Evidence.Advisories, source.Evidence.Applicability,
+                Release: CpeIdentity.Read(source.Evidence.Applicability?.CpeName)))
+            .Where(source => source.Release is not null)
+            .Select(source => (Inferred: source.Applicability!.Inferred, Advisories: source.Advisories
+                .Select(advisory => AdvisoryMatcher.Match(firmware.HardwareFor(source.Query), source.Release!,
+                    source.Applicability, advisory, _state.Kev))
+                .OfType<DeviceAdvisory>().ToArray())).ToArray();
+        if (matches.Length > 0 && (matches.All(source => source.Inferred) ||
+            matches.Any(source => source.Inferred && source.Advisories.Length > 0)))
         {
             caveats = caveats.Add(VulnerabilityCaveat.ReleaseNotListed);
         }
 
-        var advisories = evidence
-            .SelectMany(item => item.Advisories.Select(advisory => AdvisoryMatcher.Match(
-                firmware.HardwareFor(item.Query), item.Release!, item.Applicability!, advisory, _state.Kev)))
-            .OfType<DeviceAdvisory>()
+        var advisories = matches.SelectMany(source => source.Advisories)
             .GroupBy(advisory => advisory.CveId, StringComparer.Ordinal)
             .OrderBy(group => group.Key, StringComparer.Ordinal)
             .Select(Merge)
             .ToImmutableArray();
-        status = advisories.Any(a => a.Applicability == AdvisoryApplicability.PotentialMatch)
-            ? DeviceAdvisoryStatus.PotentialMatches
-            : advisories.Length > 0 ? DeviceAdvisoryStatus.Unresolved : DeviceAdvisoryStatus.NoKnownMatches;
-        return new DeviceAdvisoryResult(device.DeviceId, status, retrievedAt, isCurrent, advisories, os, null) { Caveats = caveats };
+
+        // What one name found still counts when another name has no answer, but finding nothing doesn't.
+        reason = available.Length < sources.Length
+            ? "Vulnerability lookup data is not yet available under every name NVD uses for this product."
+            : matches.Length < available.Length ? "NVD did not return a unique CPE entry for this firmware release." : null;
+        status = advisories.Any(a => a.Applicability == AdvisoryApplicability.PotentialMatch) ? DeviceAdvisoryStatus.PotentialMatches
+            : available.Length < sources.Length ? DeviceAdvisoryStatus.DataUnavailable
+            : advisories.Length > 0 || reason is not null ? DeviceAdvisoryStatus.Unresolved
+            : DeviceAdvisoryStatus.NoKnownMatches;
+        return new DeviceAdvisoryResult(device.DeviceId, status, retrievedAt, isCurrent, advisories, os, reason) { Caveats = caveats };
+    }
+
+    /// <summary>
+    /// A product that gains another name starts comparing ranges, which changes its cache key. What NVD said
+    /// about the listed release still holds, so show it as out of date until the new lookup completes.
+    /// </summary>
+    private static AdvisoryLookupCache? FindLookup(
+        AdvisoryQuery query, Dictionary<AdvisoryQuery, AdvisoryLookupCache> lookups)
+    {
+        var lookup = lookups.GetValueOrDefault(query);
+        return lookup?.LastComplete is null && query.CompareRanges &&
+            lookups.GetValueOrDefault(query with { CompareRanges = false }) is { LastComplete.Applicability: not null } earlier
+                ? earlier with { LatestComplete = false }
+                : lookup;
     }
 
     /// <summary>One CVE can name the product several ways. A name that matches outweighs one that can't tell.</summary>

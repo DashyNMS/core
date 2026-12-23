@@ -168,7 +168,8 @@ internal static class AdvisoryMatcher
             return Truth.Unknown;
         }
 
-        var matches = hasVersionBounds ? WithinRange(installed, item)
+        var matches = hasVersionBounds
+            ? (Truth)Math.Min((int)WithinRange(installed, item), (int)UpdateMatches(installed, criterion))
             : criterion.Version != "*" && FirmwareVersion.Compare(installed.Version, criterion.Version) == 0
                 ? UpdateMatches(installed, criterion)
                 : ReleaseMatches(installed, criterion);

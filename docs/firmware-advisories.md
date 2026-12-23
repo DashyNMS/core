@@ -8,7 +8,7 @@ Core looks up the mapped product in NVD's CPE dictionary and compares the parsed
 
 If the dictionary has no unique name for the release, Core reads the product's CVEs and compares the version with their ranges itself. It does this for releases that are dotted numbers and for every release from `productMappings`, and adds the `ReleaseNotListed` caveat. Numbers decide the order; where letters would have to (`17.3.1a` and `17.3.1`, or two IOS trains), the CVE is unresolved. A mapping with two possible products stays unresolved unless exactly one of them lists the release.
 
-NVD can file one product's CVEs under several names. Core checks each name in the definitions' `productNames` and combines the results by CVE.
+NVD can file one product's CVEs under several names. Core checks each name in the definitions' `productNames` and combines the results by CVE. If one name has no answer yet, matches under the others are still shown, with `IsCurrent` false and a `StatusReason`.
 
 A version that cannot be parsed, or evidence that is insufficient, is reported as unresolved with a `StatusReason`.
 
