@@ -20,6 +20,7 @@ public sealed class IntelligenceSpotlightTrustTests
         new("port", 42, 12),
         new("alert", 5, 12, 4),
         new("fault", 6, 12, 4),
+        new("rule", 9),
     ];
 
     [Fact]
@@ -33,7 +34,7 @@ public sealed class IntelligenceSpotlightTrustTests
         Assert.Contains(
             "narrowed this conversation to device device_id=12; device group group_id=3; location location_id=4; " +
             "sensor sensor_id=73 on device_id=12; interface port_id=42 on device_id=12; " +
-            "alert alert_id=5 on device_id=12 (rule_id=4); fault alert_id=6 on device_id=12 (rule_id=4), checked IDs.",
+            "alert alert_id=5 on device_id=12 (rule_id=4); fault alert_id=6 on device_id=12 (rule_id=4); alert rule rule_id=9, checked IDs.",
             request["instructions"]!.GetValue<string>(), StringComparison.Ordinal);
 
         // The user's turn is only their question: the Spotlight isn't repeated there.

@@ -376,7 +376,8 @@ public sealed class AppSettings
     /// The preferred provider for new conversations, or an empty string to let the app choose:
     /// <see cref="IntelligenceProviderChatGpt"/>,
     /// <see cref="IntelligenceProviderCodex"/>, <see cref="IntelligenceProviderClaudeCode"/>,
-    /// <see cref="IntelligenceProviderCopilot"/> or <see cref="IntelligenceProviderGemini"/>
+    /// <see cref="IntelligenceProviderCopilot"/>, <see cref="IntelligenceProviderGemini"/>
+    /// or <see cref="IntelligenceProviderLocal"/>
     /// (#97). Each saved chat keeps its own, so changing this never moves an existing conversation.
     /// </summary>
     public string IntelligenceProvider { get; set; } = string.Empty;
@@ -386,6 +387,9 @@ public sealed class AppSettings
     public const string IntelligenceProviderClaudeCode = "claude-code";
     public const string IntelligenceProviderCopilot = "copilot";
     public const string IntelligenceProviderGemini = "gemini";
+
+    /// <summary>A model on a server the user runs or chose, reached at <see cref="IntelligenceProviderSettings.Endpoint"/>.</summary>
+    public const string IntelligenceProviderLocal = "local";
 
     /// <summary>ChatGPT answers through DashyNMS's own sign-in - see <see cref="IntelligenceProviderSettings.Connection"/>.</summary>
     public const string IntelligenceConnectionSignIn = "signin";
@@ -1665,8 +1669,16 @@ public sealed class IntelligenceProviderSettings
     /// </summary>
     public string? Connection { get; set; }
 
+    /// <summary>
+    /// The address of the server that answers for a provider reached over HTTP -
+    /// <see cref="AppSettings.IntelligenceProviderLocal"/>. Never a credential:
+    /// an API key belongs in the app's protected store, not in settings.
+    /// </summary>
+    public string? Endpoint { get; set; }
+
     public IntelligenceProviderSettings Clone() => new()
     {
+        Endpoint = Endpoint,
         ExecutablePath = ExecutablePath,
         Model = Model,
         Effort = Effort,
