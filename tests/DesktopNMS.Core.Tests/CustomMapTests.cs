@@ -369,8 +369,15 @@ public sealed class CustomMapStoreTests : IDisposable
         _store.Save(map);
         map.Edges[0].Waypoints.Add(new(double.NaN, 0));
 
+        map.Images["unused"] = new CustomMapImage { Data = "AAAA" };
+
         Assert.Throws<CustomMapFormatException>(() => _store.Save(map));
         Assert.Empty(_store.Load(map.Id)!.Edges[0].Waypoints);
+        Assert.Contains("unused", map.Images.Keys); // refused before anything was tidied away
+
+        map.Edges[0].Waypoints.Clear();
+        map.NodeDefaults.X = double.PositiveInfinity;
+        Assert.Throws<CustomMapFormatException>(() => CustomMapSerializer.Serialize(map));
     }
 
     [Fact]

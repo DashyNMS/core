@@ -69,9 +69,9 @@ public static class CustomMapSerializer
     }
 
     /// <summary>A position that isn't a real number would silently break the drawing of everything near it, so the map is refused instead.</summary>
-    private static void CheckCoordinates(CustomMapDocument document)
+    internal static void CheckCoordinates(CustomMapDocument document)
     {
-        var valid = document.Nodes.All(n => double.IsFinite(n.X) && double.IsFinite(n.Y))
+        var valid = document.Nodes.Append(document.NodeDefaults).All(n => double.IsFinite(n.X) && double.IsFinite(n.Y))
             && document.Edges.Append(document.EdgeDefaults).All(e => double.IsFinite(e.MidX) && double.IsFinite(e.MidY)
                 && e.Waypoints.All(w => w is not null && Math.Abs(w.X) <= MaxWaypointCoordinate && Math.Abs(w.Y) <= MaxWaypointCoordinate));
 
@@ -202,6 +202,8 @@ public sealed class CustomMapStore : ICustomMapStore
     {
         lock (_sync)
         {
+            // Before anything changes, so a refused map is left as the caller had it.
+            CustomMapSerializer.CheckCoordinates(document);
             document.PruneImages();
             document.Modified = DateTimeOffset.Now;
             Directory.CreateDirectory(_folder);

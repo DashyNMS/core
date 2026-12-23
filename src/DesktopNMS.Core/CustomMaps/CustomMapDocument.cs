@@ -457,8 +457,8 @@ public sealed class CustomMapEdge
         ArgumentNullException.ThrowIfNull(node2);
         Waypoints.Clear();
         Routing = CustomMapRouting.Direct;
-        MidX = (node1.X + node2.X) / 2;
-        MidY = (node1.Y + node2.Y) / 2;
+        MidX = double.Lerp(node1.X, node2.X, 0.5);
+        MidY = double.Lerp(node1.Y, node2.Y, 0.5);
     }
 
     /// <summary>A fresh link with this one's look, for "new link from defaults" - not its ends, port, midpoint or bends, which belong to one place on the map.</summary>
