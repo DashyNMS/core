@@ -103,7 +103,7 @@ public static class IntelligenceInstructions
             "location" => "location location_id=" + Id(o.Id),
             "sensor" => "sensor sensor_id=" + Id(o.Id) + on,
             "port" => "interface port_id=" + Id(o.Id) + on,
-            "rule" => "alert rule rule_id=" + Id(o.Id),
+            "rule" => "alert rule rule_id=" + Id(o.Id) + " (in alert_rules)",
             "alert" => "alert alert_id=" + Id(o.Id) + on + rule,
             "fault" => "fault alert_id=" + Id(o.Id) + on + rule,
             _ => "device device_id=" + Id(o.Id),
