@@ -46,6 +46,17 @@ public sealed class IntelligenceAttachmentTests
     }
 
     [Fact]
+    public void Long_field_names_are_bounded_and_the_first_of_two_alike_is_kept()
+    {
+        var name = new string('n', IntelligenceAttachment.MaxNameChars);
+        var sent = IntelligenceAttachment.Describe("Q", [new("Log line", "Line", new Dictionary<string, string> { [name + "a"] = "first", [name + "b"] = "second" })]);
+
+        using var json = JsonDocument.Parse(sent[sent.IndexOf('[')..]);
+        var field = Assert.Single(json.RootElement[0].GetProperty("data").EnumerateObject());
+        Assert.Equal((name + "…[shortened]", "first"), (field.Name, field.Value.GetString()));
+    }
+
+    [Fact]
     public void Attachments_are_saved_with_a_chat_and_older_chats_have_none()
     {
         var chat = new SavedIntelligenceChat { Attachments = [LogLine("down")] };

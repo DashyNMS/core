@@ -25,6 +25,9 @@ public sealed record IntelligenceAttachment(string Kind, string Title, IReadOnly
     /// <summary>The most characters of one field that are sent.</summary>
     public const int MaxFieldChars = 2_000;
 
+    /// <summary>The most characters of a field's name that are sent.</summary>
+    public const int MaxNameChars = 100;
+
     /// <summary>The most fields of one attachment that are sent.</summary>
     public const int MaxFields = 12;
 
@@ -44,7 +47,8 @@ public sealed record IntelligenceAttachment(string Kind, string Title, IReadOnly
             var fields = new JsonObject();
             foreach (var (name, value) in (attachment.Fields ?? new Dictionary<string, string>()).Take(MaxFields))
             {
-                if (!string.IsNullOrWhiteSpace(value)) fields[name] = Shorten(value);
+                // Two names alike once shortened: the first keeps its value.
+                if (!string.IsNullOrWhiteSpace(value)) fields.TryAdd(Shorten(name, MaxNameChars), Shorten(value));
             }
 
             items.Add(new JsonObject { ["kind"] = Shorten(attachment.Kind ?? string.Empty), ["data"] = fields });
@@ -54,12 +58,12 @@ public sealed record IntelligenceAttachment(string Kind, string Title, IReadOnly
                + items.ToJsonString(Readable);
     }
 
-    private static string Shorten(string value)
+    private static string Shorten(string value, int max = MaxFieldChars)
     {
-        if (value.Length <= MaxFieldChars) return value;
+        if (value.Length <= max) return value;
 
         // Never half a surrogate pair, which can't be written as JSON text.
-        var end = char.IsHighSurrogate(value[MaxFieldChars - 1]) ? MaxFieldChars - 1 : MaxFieldChars;
+        var end = char.IsHighSurrogate(value[max - 1]) ? max - 1 : max;
         return value[..end] + "…[shortened]";
     }
 }
