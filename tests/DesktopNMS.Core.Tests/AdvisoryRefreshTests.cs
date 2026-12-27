@@ -371,10 +371,35 @@ public sealed class AdvisoryRefreshTests : IDisposable
     }
 
     [Fact]
+    public async Task Reads_a_cache_saved_before_versions_were_compared()
+    {
+        using var http = new HttpClient(new FeedHandler((request, _) => Task.FromResult(Response(request))));
+        using (var service = Service(http))
+        {
+            service.EnableAfterDisclosure();
+            service.UpdateVisibleDevices([Nx(1)], true);
+            await service.RefreshAsync();
+        }
+
+        var path = Assert.Single(Directory.GetFiles(_directory, "*.json", SearchOption.AllDirectories));
+        var saved = await File.ReadAllTextAsync(path);
+        var earlier = saved.Replace(",\"CompareRanges\":false", "", StringComparison.Ordinal)
+            .Replace(",\"Inferred\":false", "", StringComparison.Ordinal);
+        Assert.NotEqual(saved, earlier);
+        Assert.DoesNotContain("CompareRanges", earlier, StringComparison.Ordinal);
+        Assert.DoesNotContain("Inferred", earlier, StringComparison.Ordinal);
+        await File.WriteAllTextAsync(path, earlier);
+
+        using var reopened = Service(http);
+        reopened.UpdateVisibleDevices([Nx(1)], true);
+        Assert.Equal(Cve, Assert.Single(Assert.Single(reopened.Snapshot.Devices).Advisories).CveId);
+    }
+
+    [Fact]
     public async Task Uses_a_catalogued_split_release_and_leaves_an_ambiguous_product_unresolved()
     {
-        const string ambiguousJunos = "cpe:2.3:o:juniper:junos:24.1:r1:*:*:*:*:*:*";
-        const string ambiguousEvolved = "cpe:2.3:o:juniper:junos_os_evolved:24.1:r1:*:*:*:*:*:*";
+        const string ambiguousNvidia = "cpe:2.3:o:nvidia:cumulus_linux:5.9.1:*:*:*:*:*:*:*";
+        const string ambiguousCumulus = "cpe:2.3:o:cumulusnetworks:cumulus_linux:5.9.1:*:*:*:*:*:*:*";
         const string junos = "cpe:2.3:o:juniper:junos:23.4:r2-s6:*:*:*:*:*:*";
         var queried = new List<string>();
         using var http = new HttpClient(new FeedHandler((request, _) =>
@@ -385,8 +410,9 @@ public sealed class AdvisoryRefreshTests : IDisposable
             {
                 string[] names = query switch
                 {
-                    var q when q.Contains(":juniper:junos:", StringComparison.Ordinal) => [junos, ambiguousJunos],
-                    var q when q.Contains(":juniper:junos_os_evolved:", StringComparison.Ordinal) => [ambiguousEvolved],
+                    var q when q.Contains(":juniper:junos:", StringComparison.Ordinal) => [junos],
+                    var q when q.Contains(":nvidia:cumulus_linux:", StringComparison.Ordinal) => [ambiguousNvidia],
+                    var q when q.Contains(":cumulusnetworks:cumulus_linux:", StringComparison.Ordinal) => [ambiguousCumulus],
                     _ => [],
                 };
                 return Task.FromResult(Ok(CpeCatalogue(names)));
@@ -402,7 +428,7 @@ public sealed class AdvisoryRefreshTests : IDisposable
         using var service = Service(http);
         service.EnableAfterDisclosure();
         service.UpdateVisibleDevices([
-            new Device { DeviceId = 1, Os = "junos", Version = "24.1R1" },
+            new Device { DeviceId = 1, Os = "cumulus", Version = "5.9.1" },
             new Device { DeviceId = 2, Os = "junos", Version = "23.4R2-S6" },
         ], true);
 

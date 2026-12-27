@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.RegularExpressions;
 
 namespace DesktopNMS.Core.Services.Advisories;
 
@@ -6,13 +7,28 @@ public sealed record AdvisoryScore(string Version, double BaseScore, string? Sev
 
 public sealed record AdvisoryKev(DateOnly DateAdded, DateTimeOffset CataloguePublished, DateTimeOffset RetrievedAt);
 
-internal sealed record CpeProduct(string Part, string Vendor, string Product)
+internal sealed partial record CpeProduct(string Part, string Vendor, string Product)
 {
-    internal string CatalogueQuery => $"cpe:2.3:{Part}:{Vendor}:{Product}:*:*:*:*:*:*:*:*";
+    internal string Name => $"cpe:2.3:{Part}:{Escape(Vendor)}:{Escape(Product)}";
+    internal string CatalogueQuery => Name + ":*:*:*:*:*:*:*:*";
+
+    internal CpeIdentity? Release(string version, string? update) =>
+        CpeIdentity.Read($"{Name}:{Escape(version)}:{(update is null ? "*" : Escape(update))}:*:*:*:*:*:*");
+
+    /// <summary>NVD quotes punctuation in CPE names, for example <c>purity\/\/fa</c>.</summary>
+    private static string Escape(string value) => Punctuation().Replace(value, @"\$0");
+
+    [GeneratedRegex("[^a-z0-9._-]", RegexOptions.CultureInvariant)]
+    private static partial Regex Punctuation();
 }
 
+/// <param name="CompareRanges">
+/// Compare the release with the CVEs' version ranges when NVD's dictionary doesn't list it. Other
+/// lookups do this only for dotted numbers, whose order is certain.
+/// </param>
 internal sealed record AdvisoryQuery(
-    CpeProduct Product, string Version, CpeProduct? Alternate = null, string? Update = null);
+    CpeProduct Product, string Version, CpeProduct? Alternate = null, string? Update = null,
+    bool CompareRanges = false);
 
 internal sealed record NvdAdvisory(
     string Id,

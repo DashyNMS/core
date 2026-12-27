@@ -20,4 +20,5 @@ public enum SpotlightKind
     Alert = 4,
     Fault = 5,
     Port = 6,
+    Rule = 7,
 }

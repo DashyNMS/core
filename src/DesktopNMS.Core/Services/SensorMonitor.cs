@@ -25,7 +25,11 @@ public sealed class SensorPollResult
     /// <summary>LibreNMS refused the token the sensors (403) - see <see cref="LibreNmsApiException.IsPermissionDenied"/>.</summary>
     public bool IsPermissionDenied { get; init; }
 
-    /// <summary>When these readings were taken, retained across failed refreshes.</summary>
+    /// <summary>
+    /// When these readings were taken, retained across failed refreshes. Null
+    /// when there are none to show: before the first successful read, and from
+    /// a refusal (403) until the next one.
+    /// </summary>
     public DateTimeOffset? ObservedAt { get; init; }
 
     public bool IsTimeout { get; init; }
@@ -216,8 +220,7 @@ public sealed class SensorMonitor : IDisposable
             var connection = _client.Connection;
             if (!ReferenceEquals(connection, _lastConnection))
             {
-                _lastGood = Array.Empty<Sensor>();
-                _lastGoodAt = null;
+                ForgetReadings();
                 _lastConnection = connection;
             }
 
@@ -259,6 +262,10 @@ public sealed class SensorMonitor : IDisposable
         catch (LibreNmsApiException ex)
         {
             _logger.LogWarning(ex, "Sensor poll failed");
+
+            // The account may no longer see these, so nothing later may bring
+            // them back until LibreNMS allows a read again (#182).
+            if (ex.IsPermissionDenied) ForgetReadings();
             Polled?.Invoke(this, Failure(ex.ToUserMessage(), ex.IsPermissionDenied, ex.IsTimeout));
         }
         catch (Exception ex)
@@ -277,7 +284,7 @@ public sealed class SensorMonitor : IDisposable
 
     private void OnDefinitionsChanged(object? sender, EventArgs e) => _ = RefreshDefinitionsAsync();
 
-    private async Task RefreshDefinitionsAsync()
+    internal async Task RefreshDefinitionsAsync()
     {
         if (_disposed || _definitions is null) return;
         try
@@ -299,9 +306,15 @@ public sealed class SensorMonitor : IDisposable
         catch (Exception ex) { _logger.LogWarning(ex, "Could not refresh sensor definition presentation"); }
     }
 
+    private void ForgetReadings()
+    {
+        _lastGood = Array.Empty<Sensor>();
+        _lastGoodAt = null;
+    }
+
     private SensorPollResult Failure(string message, bool refused = false, bool timedOut = false)
     {
-        var keep = !refused && ReferenceEquals(_lastConnection, _client.Connection);
+        var keep = ReferenceEquals(_lastConnection, _client.Connection);
         return new SensorPollResult
         {
             Succeeded = false,
