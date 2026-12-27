@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
@@ -20,7 +21,14 @@ internal sealed partial class DemoFleet
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = false };
 
+    /// <summary>How long a rediscovery asked for in a demo takes to finish.</summary>
+    internal static readonly TimeSpan DiscoveryTime = TimeSpan.FromSeconds(8);
+
     private readonly DateTime _now;
+    private readonly TimeProvider _time;
+
+    /// <summary>When each device was last asked to be rediscovered, so an app can show one finishing as LibreNMS reports it.</summary>
+    private readonly ConcurrentDictionary<int, DateTime> _discoveries = new();
     private readonly DemoGraphs _graphs;
     private readonly DemoFleetOptions _options;
     private readonly List<ExampleDevice> _devices = new();
@@ -35,6 +43,7 @@ internal sealed partial class DemoFleet
     public DemoFleet(DemoFleetOptions options, TimeProvider time)
     {
         _options = options;
+        _time = time;
         _now = time.GetUtcNow().UtcDateTime;
         _graphs = new DemoGraphs(time);
         AddLocations();
@@ -446,6 +455,10 @@ internal sealed partial class DemoFleet
 
         switch (parts[2])
         {
+            case "discover":
+                _discoveries[device.Id] = _time.GetUtcNow().UtcDateTime;
+                return Ok(new() { ["result"] = new { status = 0, message = "Device will be rediscovered" } });
+
             // No example switch keeps per-port PoE, as most real ones don't (#159).
             case "ports" when parts.Length >= 5 && parts[4] == Graphs.GraphSeriesNames.PortPoeGraph:
                 return Fail(500, "No Data files");
@@ -954,7 +967,7 @@ internal sealed partial class DemoFleet
             sysObjectID = ".1.3.6.1.4.1.9.1.2494",
             serial = d.Serial,
             inserted = Stamp(_now.AddDays(-400 + d.Id % 365)),
-            last_discovered = Stamp(_now.AddHours(-3).AddMinutes(-d.Id)),
+            last_discovered = LastDiscovered(d.Id),
             last_polled = Stamp(_now.AddMinutes(-1)),
             last_polled_timetaken = 4.2 + d.Id % 5,
             status = d.Up ? 1 : 0,
@@ -1087,6 +1100,14 @@ internal sealed partial class DemoFleet
     private static int LocalDeviceOf(object o) => Prop(o, "local_device_id");
 
     private static string? HostOf(object o) => o.GetType().GetProperty("hostname")!.GetValue(o) as string;
+
+    /// <summary>As LibreNMS keeps it: cleared when discovery is asked for, and set once it has run.</summary>
+    private string? LastDiscovered(int deviceId)
+    {
+        if (!_discoveries.TryGetValue(deviceId, out var requested)) return Stamp(_now.AddHours(-3).AddMinutes(-deviceId));
+        var finished = requested + DiscoveryTime;
+        return _time.GetUtcNow().UtcDateTime < finished ? null : Stamp(finished);
+    }
 
     private static string Stamp(DateTime utc) => utc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
 

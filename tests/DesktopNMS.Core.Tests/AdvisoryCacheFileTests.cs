@@ -70,6 +70,39 @@ public sealed class AdvisoryCacheFileTests : IDisposable
         Assert.Equal(9.8, Assert.Single(saved.Pending.Advisories[0].Scores).BaseScore);
     }
 
+    /// <summary>What an earlier Core's reader in another process does: share the file for reading alone.</summary>
+    [WindowsFact]
+    public void Changes_wait_for_another_process_to_finish_reading()
+    {
+        var file = new AdvisoryCacheFile(_directory, "account", "connection");
+        var saved = AdvisoryCache.Empty with { Enabled = true, LastSuccess = new DateTimeOffset(2026, 12, 21, 10, 0, 0, TimeSpan.Zero) };
+
+        WhileRead(() => file.Save(saved));
+        Assert.Equal(saved.LastSuccess, file.Load().LastSuccess);
+
+        var (path, _) = WhileRead(file.Clear);
+        Assert.False(File.Exists(path));
+
+        var (_, account) = WhileRead(file.ClearAccount);
+        Assert.False(Directory.Exists(account));
+
+        (string Path, string Account) WhileRead(Action change)
+        {
+            file.Save(AdvisoryCache.Empty with { Enabled = true });
+            var cache = Directory.GetFiles(_directory, "*.json", SearchOption.AllDirectories).Single();
+            var reader = new FileStream(cache, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var reading = new Thread(() =>
+            {
+                Thread.Sleep(100);
+                reader.Dispose();
+            });
+            reading.Start();
+            change();
+            reading.Join();
+            return (cache, Path.GetDirectoryName(cache)!);
+        }
+    }
+
     public void Dispose()
     {
         try

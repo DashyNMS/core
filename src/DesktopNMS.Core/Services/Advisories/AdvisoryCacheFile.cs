@@ -69,7 +69,8 @@ internal sealed class AdvisoryCacheFile
     {
         try
         {
-            using var stream = File.OpenRead(_path);
+            // Shared for writing and deleting, so reading gets in the owner's way as little as Windows allows (#155).
+            using var stream = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             var state = JsonSerializer.Deserialize<AdvisoryCache>(stream, ReadOptions);
             return state is { Enabled: true } && !state.Lookups.IsDefault &&
                 state.Lookups.All(IsValid) && state.Lookups.Select(lookup => lookup.Query).Distinct().Count() == state.Lookups.Length
@@ -95,7 +96,7 @@ internal sealed class AdvisoryCacheFile
         {
             JsonSerializer.Serialize(stream, state, WriteOptions);
         }
-        File.Move(temp, _path, overwrite: true);
+        WhenNotBeingRead(() => File.Move(temp, _path, overwrite: true));
     }
 
     internal void Clear()
@@ -104,7 +105,7 @@ internal sealed class AdvisoryCacheFile
         {
             try
             {
-                File.Delete(_path);
+                WhenNotBeingRead(() => File.Delete(_path));
             }
             finally
             {
@@ -117,7 +118,29 @@ internal sealed class AdvisoryCacheFile
     {
         if (Directory.Exists(_accountDirectory))
         {
-            Directory.Delete(_accountDirectory, recursive: true);
+            WhenNotBeingRead(() => Directory.Delete(_accountDirectory, recursive: true));
+        }
+    }
+
+    /// <summary>
+    /// Desktop's bundled MCP server reads this file from its own process to answer Intelligence (#155).
+    /// Windows refuses to replace or delete a file while another process has it open, so wait out a
+    /// read, which takes milliseconds, rather than fail the refresh or leave results after sign-out.
+    /// </summary>
+    private static void WhenNotBeingRead(Action change)
+    {
+        const int attempts = 20;
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                change();
+                return;
+            }
+            catch (Exception ex) when (OperatingSystem.IsWindows() && attempt < attempts && (ex is IOException or UnauthorizedAccessException))
+            {
+                Thread.Sleep(25);
+            }
         }
     }
 

@@ -337,6 +337,20 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void The_sensor_grouping_defaults_to_none_and_survives_save_reload_and_clone()
+    {
+        var store = new SettingsStore(NullLogger<SettingsStore>.Instance, SettingsFile);
+        Assert.Equal("None", store.Current.SensorGroupBy);
+        store.Current.SensorGroupBy = "Measurement";
+
+        store.Save();
+
+        var reloaded = new SettingsStore(NullLogger<SettingsStore>.Instance, SettingsFile);
+        Assert.Equal("Measurement", reloaded.Current.SensorGroupBy);
+        Assert.Equal("Measurement", reloaded.Current.Clone().SensorGroupBy);
+    }
+
+    [Fact]
     public void A_new_settings_object_shows_ports_as_a_table()
     {
         Assert.Equal(AppSettings.PortsLayoutTable, new AppSettings().PortsLayout);

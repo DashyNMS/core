@@ -40,6 +40,31 @@ public sealed class DemoResponderTests : IDisposable
     }
 
     [Fact]
+    public async Task A_rediscovery_is_pending_until_it_has_run()
+    {
+        var time = new MovingTime();
+        using var transport = new LibreNmsTransport(NullLogger<LibreNmsTransport>.Instance);
+        using var client = new LibreNmsClient(transport, NullLogger<LibreNmsClient>.Instance);
+        var demo = new DemoResponder(time: time);
+        client.Connect(demo.Connection());
+        var id = demo.FeaturedDeviceId;
+        var before = (await client.Devices.GetAsync(id.ToString()))!.LastDiscovered;
+
+        Assert.Equal("Device will be rediscovered", await client.Devices.DiscoverAsync(id));
+        Assert.Null((await client.Devices.GetAsync(id.ToString()))!.LastDiscovered);
+
+        time.Now += TimeSpan.FromSeconds(30);
+        Assert.True((await client.Devices.GetAsync(id.ToString()))!.LastDiscovered > before);
+    }
+
+    private sealed class MovingTime : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2026, 10, 1, 9, 30, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [Fact]
     public async Task Example_optics_join_to_their_ports_and_readings()
     {
         var devices = await _client.Devices.ListAsync();

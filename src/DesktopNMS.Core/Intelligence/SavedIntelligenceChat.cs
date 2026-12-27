@@ -36,6 +36,9 @@ public sealed class SavedIntelligenceChat
     public List<SavedIntelligenceMessage> Messages { get; set; } = new();
     public List<SavedChatSpotlight> Spotlight { get; set; } = new();
     public List<string> LookedAt { get; set; } = new();
+
+    /// <summary>What's attached to the question being written, kept with <see cref="Draft"/>.</summary>
+    public List<IntelligenceAttachment> Attachments { get; set; } = new();
 }
 
 public sealed class SavedIntelligenceMessage
@@ -62,6 +65,9 @@ public sealed class SavedIntelligenceMessage
     /// a reader can tell which provider answered what.
     /// </summary>
     public IntelligenceHandoff? Handoff { get; set; }
+
+    /// <summary>What a question was asked about, beyond its text; empty for an answer.</summary>
+    public List<IntelligenceAttachment> Attachments { get; set; } = new();
 }
 
 /// <summary>
