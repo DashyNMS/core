@@ -4,6 +4,6 @@
   "description": "Pins General Translation's CLI, which drafts Strings.<locale>.resx from the English (#170).",
   "license": "MIT",
   "devDependencies": {
-    "gt": "12.0.0"
+    "gt": "12.2.0"
   }
 }
