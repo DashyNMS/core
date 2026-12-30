@@ -197,6 +197,30 @@ public interface IPollerGroupsApi
     Task<IReadOnlyList<PollerGroup>> ListAsync(CancellationToken cancellationToken = default);
 }
 
+/// <summary>
+/// Whether polling is keeping up (#206). LibreNMS 26.4 and later: an older
+/// server answers 404. Listing pollers and reading the log are separate
+/// permissions, so either can be refused (403) while the other works. Both
+/// are thrown as <see cref="LibreNmsApiException"/>; an empty list means
+/// LibreNMS answered and had none.
+/// </summary>
+public interface IPollersApi
+{
+    /// <summary>GET /api/v0/pollers. The cluster's nodes with their statistics, or the plain pollers when there is no cluster.</summary>
+    Task<IReadOnlyList<Poller>> ListAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// GET /api/v0/pollers/log. When each device the account can see was last
+    /// polled, slowest first. Disabled and ignored devices are left out.
+    /// </summary>
+    /// <param name="overdueOnly">
+    /// Only devices LibreNMS calls overdue: not polled for 1.2 polling
+    /// intervals, which only the server knows. It leaves out a device that has
+    /// never been polled; the full list has those, with no <see cref="DevicePoll.LastPolled"/>.
+    /// </param>
+    Task<IReadOnlyList<DevicePoll>> ListDevicePollsAsync(bool overdueOnly = false, CancellationToken cancellationToken = default);
+}
+
 /// <summary>Instance-level endpoints.</summary>
 public interface ISystemApi
 {

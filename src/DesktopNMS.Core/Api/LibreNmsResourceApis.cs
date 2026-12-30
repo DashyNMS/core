@@ -30,6 +30,7 @@ public sealed class LibreNmsResourceApis
         Locations = new LocationsApi(transport);
         Routing = new RoutingApi(transport);
         PollerGroups = new PollerGroupsApi(transport);
+        Pollers = new PollersApi(transport);
         Logs = new LogsApi(transport);
         System = new SystemApi(transport);
         Graphs = new GraphsApi(transport);
@@ -66,6 +67,8 @@ public sealed class LibreNmsResourceApis
     public IRoutingApi Routing { get; }
 
     public IPollerGroupsApi PollerGroups { get; }
+
+    public IPollersApi Pollers { get; }
 
     public ILogsApi Logs { get; }
 

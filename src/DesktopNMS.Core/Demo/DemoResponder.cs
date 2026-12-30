@@ -18,7 +18,8 @@ namespace DesktopNMS.Core.Demo;
 /// 26.9 does, so Core reads the example alerts from <c>/alerts</c>. A missing
 /// device, port, FDB or network entry is LibreNMS's 404 with its message.
 /// Writes (anything but GET) are accepted and forgotten: nothing a demo does
-/// changes it. Anything else gets an empty success, marked
+/// changes it. <c>/pollers</c> and <c>/pollers/log</c> answer too: three
+/// cluster nodes, one of them silent since its site went down. Anything else gets an empty success, marked
 /// <see cref="DemoResponse.Unhandled"/>. A path LibreNMS would reject, such as
 /// a malformed id, answers 400, also marked unhandled.
 /// </para>

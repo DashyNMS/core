@@ -1,0 +1,8 @@
+{
+  "status": "ok",
+  "log": [
+    { "hostname": "rtr-01.example.net", "display_name": "Router 1", "last_polled": "2026-12-20 10:30:00", "last_polled_timetaken": 2.45, "poller_group": "General", "poller_group_id": 0 },
+    { "hostname": "192.0.2.20", "display_name": null, "last_polled": null, "last_polled_timetaken": 0, "poller_group": "Data Centre", "poller_group_id": 2 }
+  ],
+  "count": 2
+}

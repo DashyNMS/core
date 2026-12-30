@@ -1,0 +1,5 @@
+{
+  "status": "ok",
+  "pollers": [ { "id": 1, "poller_name": "nms.example.net", "last_polled": "2026-12-20 10:30:00", "devices": 50, "time_taken": 120.5, "poller_details": null } ],
+  "count": 1
+}

@@ -427,6 +427,15 @@ internal sealed partial class DemoFleet
                     _ => Ok(new()),
                 };
 
+            case "poller_group" when parts.Length == 1:
+                return Collection("get_poller_group", PollerGroups());
+
+            case "pollers" when parts.Length == 1:
+                return Collection("pollers", Pollers());
+
+            case "pollers" when parts.Length == 2 && parts[1] == "log":
+                return Collection("log", PollerLog(query.TryGetValue("unpolled", out var unpolled) && unpolled is not ("" or "0")));
+
             case "logs" when parts.Length >= 2 && parts[1] == "eventlog":
                 var forDevice = parts.Length >= 3 ? parts[2] : null;
                 return Collection("logs", _events.Where(e => forDevice is null || HostOf(e) == forDevice || DeviceIdOf(e).ToString(CultureInfo.InvariantCulture) == forDevice));
@@ -968,13 +977,13 @@ internal sealed partial class DemoFleet
             serial = d.Serial,
             inserted = Stamp(_now.AddDays(-400 + d.Id % 365)),
             last_discovered = LastDiscovered(d.Id),
-            last_polled = Stamp(_now.AddMinutes(-1)),
-            last_polled_timetaken = 4.2 + d.Id % 5,
+            last_polled = Stamp(LastPolled(d)),
+            last_polled_timetaken = PollSeconds(d),
             status = d.Up ? 1 : 0,
             disabled = d.Disabled ? 1 : 0,
             ignore = 0,
             uptime = d.Up ? 18_489_600L + d.Id % 365 * 86_400L : 0L,
-            poller_group = 0,
+            poller_group = PollerGroupOf(d),
         };
     }
 

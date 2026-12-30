@@ -1,0 +1,19 @@
+{
+  "status": "ok",
+  "pollers": [
+    {
+      "id": 1, "node_id": "node-a.example.net", "poller_name": "poller-a", "poller_version": "librenms-service", "poller_groups": "0,2",
+      "last_report": "2026-12-20T10:30:00.000000Z", "master": 1, "poller_enabled": null, "poller_frequency": null, "poller_workers": 16,
+      "poller_details": { "os": "Linux" },
+      "stats": [
+        { "id": 1, "parent_poller": 1, "poller_type": "discovery", "depth": 0, "devices": 2, "worker_seconds": 12, "workers": 4, "frequency": 21600 },
+        { "id": 2, "parent_poller": 1, "poller_type": "poller", "depth": 3, "devices": 50, "worker_seconds": 1200.5, "workers": 16, "frequency": 300 }
+      ]
+    },
+    {
+      "id": 2, "node_id": "node-b.example.net", "poller_name": "poller-b", "poller_version": "librenms-worker", "poller_groups": "",
+      "last_report": "2026-12-20T10:29:00.000000Z", "master": 0, "poller_frequency": 60, "stats": []
+    }
+  ],
+  "count": 2
+}

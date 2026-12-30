@@ -943,6 +943,20 @@ internal sealed class PollerGroupsApi : IPollerGroupsApi
         => _transport.GetCollectionAsync<PollerGroup>("poller_group", "get_poller_group", cancellationToken);
 }
 
+/// <summary>Implementation of <see cref="IPollersApi"/>.</summary>
+internal sealed class PollersApi : IPollersApi
+{
+    private readonly ILibreNmsTransport _transport;
+
+    public PollersApi(ILibreNmsTransport transport) => _transport = transport;
+
+    public Task<IReadOnlyList<Poller>> ListAsync(CancellationToken cancellationToken = default)
+        => _transport.GetCollectionAsync<Poller>("pollers", "pollers", cancellationToken);
+
+    public Task<IReadOnlyList<DevicePoll>> ListDevicePollsAsync(bool overdueOnly = false, CancellationToken cancellationToken = default)
+        => _transport.GetCollectionAsync<DevicePoll>(overdueOnly ? "pollers/log?unpolled=1" : "pollers/log", "log", cancellationToken);
+}
+
 /// <summary>Implementation of <see cref="IVlansApi"/>.</summary>
 internal sealed class VlansApi : IVlansApi
 {
