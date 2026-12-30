@@ -906,9 +906,24 @@ public sealed class LibreNmsTransport : ILibreNmsTransport, IDisposable
     }
 
     /// <summary>This machine rejected the server's certificate (untrusted issuer, wrong name, expired) - as opposed to the server refusing the handshake.</summary>
-    private static bool IsCertificateRejection(Exception ex) =>
-        FindInner<System.Security.Authentication.AuthenticationException>(ex) is { } auth
-        && auth.Message.Contains("certificate", StringComparison.OrdinalIgnoreCase);
+    /// <remarks>
+    /// Every inner exception is read, not only the first: on Linux, .NET 11 wraps
+    /// the refusal in another <see cref="System.Security.Authentication.AuthenticationException"/>
+    /// that says only "Authentication failed, see inner exception".
+    /// </remarks>
+    private static bool IsCertificateRejection(Exception ex)
+    {
+        for (var current = ex.InnerException; current is not null; current = current.InnerException)
+        {
+            if (current is System.Security.Authentication.AuthenticationException
+                && current.Message.Contains("certificate", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private static T? FindInner<T>(Exception ex) where T : Exception
     {
