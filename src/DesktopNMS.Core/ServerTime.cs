@@ -31,7 +31,9 @@ public static class ServerTime
     /// <summary>How long ago a LibreNMS timestamp was, never negative (a server clock slightly ahead of this PC's would otherwise give "-2s ago").</summary>
     public static TimeSpan Age(DateTime value, bool serverTimestampsAreUtc)
     {
-        var age = DateTime.Now - ToLocal(value, serverTimestampsAreUtc);
+        // Between instants, not wall clocks: around a daylight-saving change the
+        // two local times are an hour further apart, or nearer, than the time that passed.
+        var age = DateTime.UtcNow - ToLocal(value, serverTimestampsAreUtc).ToUniversalTime();
         return age < TimeSpan.Zero ? TimeSpan.Zero : age;
     }
 }

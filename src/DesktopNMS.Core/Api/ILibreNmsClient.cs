@@ -43,6 +43,9 @@ public interface ILibreNmsClient
 
     IPollerGroupsApi PollerGroups { get; }
 
+    /// <summary>The pollers and how polling is going. A client of an app's own keeps building without it, and throws until it implements it.</summary>
+    IPollersApi Pollers => throw new NotSupportedException("This client doesn't read pollers.");
+
     ILogsApi Logs { get; }
 
     ISystemApi System { get; }
