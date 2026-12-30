@@ -43,7 +43,7 @@ public sealed class Poller
     [JsonPropertyName("last_report")]
     public DateTime? LastReport { get; set; }
 
-    /// <summary>The node that hands out the cluster's maintenance work.</summary>
+    /// <summary>The node that hands out the cluster's maintenance work. False for a plain poller, which has no cluster to be master of.</summary>
     [JsonPropertyName("master")]
     public bool IsMaster { get; set; }
 
