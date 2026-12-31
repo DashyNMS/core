@@ -1,0 +1,8 @@
+{
+  "status": "ok",
+  "bgp_sessions": [
+    { "bgpPeer_id": 1, "device_id": 11, "vrf_id": null, "astext": "EXAMPLE-TRANSIT", "bgpPeerIdentifier": "2001:0db8:0000:0000:0000:0000:0000:0001", "bgpPeerRemoteAs": 64500, "bgpPeerState": "established", "bgpPeerAdminStatus": "start", "bgpPeerLastErrorCode": null, "bgpPeerLastErrorSubCode": null, "bgpPeerLastErrorText": null, "bgpPeerIface": null, "bgpLocalAddr": "2001:0db8:0000:0000:0000:0000:0000:0002", "bgpPeerRemoteAddr": "2001:0db8:0000:0000:0000:0000:0000:0001", "bgpPeerDescr": "Transit", "bgpPeerInUpdates": 120, "bgpPeerOutUpdates": 14, "bgpPeerInTotalMessages": 900, "bgpPeerOutTotalMessages": 880, "bgpPeerFsmEstablishedTime": 1234567, "bgpPeerInUpdateElapsedTime": 4, "context_name": "" },
+    { "bgpPeer_id": 2, "device_id": 12, "vrf_id": 7, "astext": "", "bgpPeerIdentifier": "198.51.100.9", "bgpPeerRemoteAs": 4200000001, "bgpPeerState": "idle", "bgpPeerAdminStatus": "start", "bgpPeerLastErrorCode": 4, "bgpPeerLastErrorSubCode": 0, "bgpPeerLastErrorText": "Hold Timer Expired", "bgpPeerIface": null, "bgpLocalAddr": "198.51.100.10", "bgpPeerRemoteAddr": "198.51.100.9", "bgpPeerDescr": "", "bgpPeerInUpdates": 0, "bgpPeerOutUpdates": 0, "bgpPeerInTotalMessages": 0, "bgpPeerOutTotalMessages": 0, "bgpPeerFsmEstablishedTime": 0, "bgpPeerInUpdateElapsedTime": 0, "context_name": "" }
+  ],
+  "count": 2
+}

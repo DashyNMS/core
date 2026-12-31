@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 namespace DesktopNMS.Core.Models;
 
 /// <summary>
-/// A BGP session (LibreNMS's <c>bgpPeers</c> table, from <c>GET bgp?hostname=</c>)
+/// A BGP session (LibreNMS's <c>bgpPeers</c> table, from <c>GET bgp</c>)
 /// - columns as in LibreNMS's own database schema.
 /// </summary>
 public sealed class BgpSession
@@ -74,7 +74,7 @@ public sealed class BgpSession
     public string PeerAddressText => RoutingText.Address(PeerIdentifier);
 }
 
-/// <summary>An OSPF (v2) neighbour (LibreNMS's <c>ospf_nbrs</c>, from <c>GET ospf?hostname=</c>).</summary>
+/// <summary>An OSPF (v2) neighbour (LibreNMS's <c>ospf_nbrs</c>, from <c>GET ospf</c>).</summary>
 public sealed class OspfNeighbour
 {
     [JsonPropertyName("id")]
@@ -110,7 +110,7 @@ public sealed class OspfNeighbour
     public Dictionary<string, JsonElement>? AdditionalData { get; set; }
 }
 
-/// <summary>An OSPFv3 neighbour (LibreNMS's <c>ospfv3_nbrs</c>, from <c>GET ospfv3?hostname=</c>).</summary>
+/// <summary>An OSPFv3 neighbour (LibreNMS's <c>ospfv3_nbrs</c>, from <c>GET ospfv3</c>).</summary>
 public sealed class Ospfv3Neighbour
 {
     [JsonPropertyName("id")]
@@ -145,7 +145,7 @@ public sealed class Ospfv3Neighbour
     public Dictionary<string, JsonElement>? AdditionalData { get; set; }
 }
 
-/// <summary>A VRF on a device (LibreNMS's <c>vrfs</c>, from <c>GET routing/vrf?hostname=</c>). A port's <see cref="Port.IfVrf"/> names the <see cref="Id"/> it belongs to.</summary>
+/// <summary>A VRF on a device (LibreNMS's <c>vrfs</c>, from <c>GET routing/vrf</c>). A port's <see cref="Port.IfVrf"/> names the <see cref="Id"/> it belongs to.</summary>
 public sealed class Vrf
 {
     [JsonPropertyName("vrf_id")]

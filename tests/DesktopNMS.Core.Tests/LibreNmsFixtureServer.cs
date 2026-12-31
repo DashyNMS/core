@@ -31,11 +31,23 @@ internal sealed class LibreNmsFixtureServer : ILibreNmsTransport
     public Task<IReadOnlyList<T>> GetCollectionAsync<T>(string relativeUrl, string collectionProperty, CancellationToken cancellationToken = default)
     {
         Requests.Add(relativeUrl);
+        try
+        {
+            return Task.FromResult(Collection<T>(relativeUrl, collectionProperty));
+        }
+        catch (LibreNmsApiException ex)
+        {
+            // In the task, as the transport's are, so callers that look for one kind of failure see it.
+            return Task.FromException<IReadOnlyList<T>>(ex);
+        }
+    }
+
+    private IReadOnlyList<T> Collection<T>(string relativeUrl, string collectionProperty)
+    {
         using var document = Answer(relativeUrl);
-        var items = document.RootElement.TryGetProperty(collectionProperty, out var array)
+        return document.RootElement.TryGetProperty(collectionProperty, out var array)
             ? array.Deserialize<List<T>>(LibreNmsJson.Options)!
             : new List<T>();
-        return Task.FromResult<IReadOnlyList<T>>(items);
     }
 
     public Task<JsonDocument> SendAsync(HttpMethod method, string relativeUrl, object? body = null, CancellationToken cancellationToken = default)

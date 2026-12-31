@@ -1,0 +1,8 @@
+{
+  "status": "ok",
+  "ospf_neighbours": [
+    { "id": 1, "device_id": 11, "port_id": 101, "ospf_nbr_id": "192.0.2.2.0", "ospfNbrIpAddr": "192.0.2.2", "ospfNbrAddressLessIndex": 0, "ospfNbrRtrId": "192.0.2.250", "ospfNbrOptions": 82, "ospfNbrPriority": 1, "ospfNbrState": "full", "ospfNbrEvents": 6, "ospfNbrLsRetransQLen": 0, "ospfNbmaNbrStatus": "active", "ospfNbmaNbrPermanence": "dynamic", "ospfNbrHelloSuppressed": "false", "context_name": "" },
+    { "id": 2, "device_id": 12, "port_id": null, "ospf_nbr_id": "192.0.2.6.0", "ospfNbrIpAddr": "192.0.2.6", "ospfNbrAddressLessIndex": 0, "ospfNbrRtrId": "192.0.2.251", "ospfNbrOptions": 82, "ospfNbrPriority": 0, "ospfNbrState": "exchangeStart", "ospfNbrEvents": 148, "ospfNbrLsRetransQLen": 0, "ospfNbmaNbrStatus": "active", "ospfNbmaNbrPermanence": "dynamic", "ospfNbrHelloSuppressed": "false", "context_name": "GUEST" }
+  ],
+  "count": 2
+}
