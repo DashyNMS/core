@@ -1,0 +1,9 @@
+{
+  "status": "ok",
+  "ports": [
+    { "port_id": 1005, "device_id": 1, "ifName": "1/1/5", "ifDescr": "1/1/5", "ifAlias": "Uplink", "ifOperStatus": "up", "ifAdminStatus": "up", "ignore": 0, "disabled": 0 },
+    { "port_id": 1006, "device_id": 1, "ifName": "1/1/6", "ifDescr": "1/1/6", "ifAlias": "", "ifOperStatus": "down", "ifAdminStatus": "up", "ignore": 1, "disabled": 0 },
+    { "port_id": 1007, "device_id": 2, "ifName": "1/1/7", "ifDescr": "1/1/7", "ifAlias": "", "ifOperStatus": "down", "ifAdminStatus": "up", "ignore": 0, "disabled": 1 }
+  ],
+  "count": 3
+}
