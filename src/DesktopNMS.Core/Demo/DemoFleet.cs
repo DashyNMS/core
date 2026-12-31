@@ -970,6 +970,7 @@ internal sealed partial class DemoFleet
     private object DeviceJson(ExampleDevice d)
     {
         var location = _locations[d.Location];
+        var parents = _parents.GetValueOrDefault(d.Id) ?? [];
         return new
         {
             device_id = d.Id,
@@ -1000,8 +1001,8 @@ internal sealed partial class DemoFleet
             ignore = 0,
             uptime = d.Up ? 18_489_600L + d.Id % 365 * 86_400L : 0L,
             poller_group = PollerGroupOf(d),
-            dependency_parent_id = JoinParents(d, p => p.Id.ToString(CultureInfo.InvariantCulture)),
-            dependency_parent_hostname = JoinParents(d, p => p.Name + ".example.net"),
+            dependency_parent_id = JoinParents(parents, p => p.Id.ToString(CultureInfo.InvariantCulture)),
+            dependency_parent_hostname = JoinParents(parents, p => p.Name + ".example.net"),
         };
     }
 

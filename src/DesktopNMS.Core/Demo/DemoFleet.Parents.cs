@@ -45,8 +45,8 @@ internal sealed partial class DemoFleet
     }
 
     /// <summary>LibreNMS joins them with commas, and sends null for none.</summary>
-    private string? JoinParents(ExampleDevice device, Func<ExampleDevice, string> text)
-        => _parents.TryGetValue(device.Id, out var ids) && ids.Length > 0
+    private string? JoinParents(int[] ids, Func<ExampleDevice, string> text)
+        => ids.Length > 0
             ? string.Join(',', ids.Select(id => text(_devices[id - 1])))
             : null;
 
@@ -85,14 +85,19 @@ internal sealed partial class DemoFleet
                 return Ok(new() { ["message"] = "Device dependencies have been saved" }) with { Status = 201 };
 
             case "DELETE":
-                var current = _parents.GetValueOrDefault(device.Id) ?? [];
-                var left = ids.Count == 0 ? [] : current.Except(ids).ToArray();
-                if (left.Length == current.Length)
+                // Requests can overlap, so a removal starts again if another write got in first.
+                int[] current, left;
+                do
                 {
-                    return Fail(400, "Device dependency cannot be deleted check device and parents ids");
+                    current = _parents.GetOrAdd(device.Id, _ => []);
+                    left = ids.Count == 0 ? [] : current.Except(ids).ToArray();
+                    if (left.Length == current.Length)
+                    {
+                        return Fail(400, "Device dependency cannot be deleted check device and parents ids");
+                    }
                 }
+                while (!_parents.TryUpdate(device.Id, left, current));
 
-                _parents[device.Id] = left;
                 return Ok(new() { ["message"] = "All device dependencies have been removed" }) with { Status = 201 };
 
             default:

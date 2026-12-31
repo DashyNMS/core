@@ -446,6 +446,12 @@ internal sealed class DevicesApi : IDevicesApi
             return;
         }
 
+        // "0" on its own reads as empty in PHP too, so it would also remove them all.
+        if (parentIds?.Any(id => id <= 0) == true)
+        {
+            throw new ArgumentOutOfRangeException(nameof(parentIds), "Device ids are positive.");
+        }
+
         try
         {
             using var _ = await _transport.SendAsync(HttpMethod.Delete, ParentsUrl(deviceId), parentIds is null ? null : new DeviceParentsRequest(parentIds), cancellationToken).ConfigureAwait(false);

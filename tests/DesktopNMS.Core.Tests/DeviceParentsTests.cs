@@ -77,6 +77,17 @@ public class DeviceParentsTests
         Assert.Empty(server.Requests);
     }
 
+    /// <summary>LibreNMS reads a lone "0" as no list at all, and would remove every parent.</summary>
+    [Fact]
+    public async Task Removing_an_id_that_cant_exist_is_refused_before_asking()
+    {
+        var server = new LibreNmsFixtureServer();
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => Api(server).RemoveParentsAsync(3, [0]));
+
+        Assert.Empty(server.Requests);
+    }
+
     [Fact]
     public async Task A_device_cant_be_its_own_parent()
     {

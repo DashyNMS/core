@@ -18,7 +18,7 @@ public sealed class DemoMessageHandler(DemoResponder responder) : HttpMessageHan
         // Most writes are forgotten, so their body isn't read: a failing stream can't turn
         // the demo's success into an error. A device's parents are kept, so that one is.
         var path = request.RequestUri is { IsAbsoluteUri: true } uri ? uri.PathAndQuery : request.RequestUri?.OriginalString ?? "/";
-        var body = request.Content is { } content && path.EndsWith("/parents", StringComparison.Ordinal)
+        var body = request.Content is { } content && path.Split('?')[0].TrimEnd('/').EndsWith("/parents", StringComparison.Ordinal)
             ? await content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false)
             : null;
         var answer = responder.Respond(request.Method.Method, path, body);

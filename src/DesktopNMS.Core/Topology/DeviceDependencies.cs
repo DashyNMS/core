@@ -31,14 +31,16 @@ public sealed class DeviceDependencies
 {
     private static readonly IReadOnlyList<int> None = [];
 
-    private readonly Dictionary<int, Device> _devices;
+    private readonly Dictionary<int, DeviceState> _states;
+    private readonly HashSet<int> _disabled;
     private readonly Dictionary<int, IReadOnlyList<int>> _parents;
     private readonly Dictionary<int, IReadOnlyList<int>> _children;
     private readonly Dictionary<int, int> _loopOf = new();
 
-    private DeviceDependencies(Dictionary<int, Device> devices, Dictionary<int, IReadOnlyList<int>> parents)
+    private DeviceDependencies(Dictionary<int, DeviceState> states, HashSet<int> disabled, Dictionary<int, IReadOnlyList<int>> parents)
     {
-        _devices = devices;
+        _states = states;
+        _disabled = disabled;
         _parents = parents;
         _children = parents
             .SelectMany(p => p.Value.Select(parent => (Parent: parent, Child: p.Key)))
@@ -54,7 +56,7 @@ public sealed class DeviceDependencies
             }
         }
 
-        Roots = devices.Keys.Where(id => ParentsOf(id).Count == 0 && ChildrenOf(id).Count > 0).Order().ToList();
+        Roots = states.Keys.Where(id => ParentsOf(id).Count == 0 && ChildrenOf(id).Count > 0).Order().ToList();
     }
 
     /// <summary>
@@ -72,7 +74,11 @@ public sealed class DeviceDependencies
             byId[device.DeviceId] = device;
         }
 
-        return new DeviceDependencies(byId, byId.ToDictionary(d => d.Key, d => d.Value.ParentIds ?? None));
+        // Copied rather than kept: devices and their lists can be changed by whoever owns them.
+        return new DeviceDependencies(
+            byId.ToDictionary(d => d.Key, d => d.Value.State),
+            byId.Values.Where(d => d.Disabled).Select(d => d.DeviceId).ToHashSet(),
+            byId.ToDictionary(d => d.Key, d => (IReadOnlyList<int>)(d.Value.ParentIds ?? None).ToArray()));
     }
 
     /// <summary>The same devices with some parents changed, to see what a set of changes would do before making them.</summary>
@@ -80,7 +86,7 @@ public sealed class DeviceDependencies
     {
         ArgumentNullException.ThrowIfNull(parents);
 
-        return new DeviceDependencies(_devices, _parents.ToDictionary(p => p.Key, p => parents.GetValueOrDefault(p.Key) ?? p.Value));
+        return new DeviceDependencies(_states, _disabled, _parents.ToDictionary(p => p.Key, p => parents.GetValueOrDefault(p.Key)?.ToArray() ?? p.Value));
     }
 
     /// <summary>Devices with dependents and no parent: where each tree starts.</summary>
@@ -117,8 +123,8 @@ public sealed class DeviceDependencies
 
         foreach (var parent in parents)
         {
-            gaps |= !_devices.TryGetValue(parent, out var device) ? DependencyGaps.MissingParent
-                : device.Disabled ? DependencyGaps.DisabledParent
+            gaps |= !_states.ContainsKey(parent) ? DependencyGaps.MissingParent
+                : _disabled.Contains(parent) ? DependencyGaps.DisabledParent
                 : DependencyGaps.None;
         }
 
@@ -153,7 +159,7 @@ public sealed class DeviceDependencies
         return parentIds.Any(p => p == deviceId || below.Contains(p));
     }
 
-    private bool IsDown(int deviceId) => _devices.TryGetValue(deviceId, out var device) && device.State == DeviceState.Down;
+    private bool IsDown(int deviceId) => _states.TryGetValue(deviceId, out var state) && state == DeviceState.Down;
 
     private bool InSameLoop(int a, int b) => _loopOf.TryGetValue(a, out var loopA) && _loopOf.TryGetValue(b, out var loopB) && loopA == loopB;
 

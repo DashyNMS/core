@@ -78,6 +78,21 @@ public class DeviceDependenciesTests
     }
 
     [Fact]
+    public void Changing_a_device_afterwards_leaves_the_snapshot_alone()
+    {
+        var parents = new List<int> { 1 };
+        var parent = Down(1);
+        var child = new Device { DeviceId = 2, Status = false, ParentIds = parents };
+        var tree = Build(parent, child);
+
+        parents.Clear();
+        parent.Status = true;
+
+        Assert.Equal([1], tree.ParentsOf(2));
+        Assert.True(tree.IsUnreachable(2));
+    }
+
+    [Fact]
     public void A_very_long_chain_doesnt_overflow()
     {
         const int length = 50_000;
