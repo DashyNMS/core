@@ -41,8 +41,8 @@ internal sealed partial class DemoFleet
 
             case ("GET", ["devices", "backups", "latest"]):
                 var wanted = query.TryGetValue("id", out var ids) ? Ids(ids).ToHashSet() : null;
-                return UnimusPage(_devices.Where(HasBackup).Where(d => wanted is null || wanted.Contains(UnimusOffset + d.Id))
-                    .Select(d => new { deviceId = UnimusOffset + d.Id, address = d.Ip, backup = BackupJson(d, VersionCount - 1) }), query);
+                return UnimusPage(_devices.Where(HasBackup).Where(d => wanted is null || wanted.Contains(UnimusOffset + d.Id)), query,
+                    d => new { deviceId = UnimusOffset + d.Id, address = d.Ip, backup = BackupJson(d, VersionCount - 1) });
 
             case ("GET", ["devices", "findByChangedBackup"]):
                 var since = From(query, "since", DateTime.UnixEpoch);
@@ -287,13 +287,16 @@ internal sealed partial class DemoFleet
     private static DateTime From(IReadOnlyDictionary<string, string> query, string key, DateTime otherwise) =>
         query.TryGetValue(key, out var text) ? DateTimeOffset.FromUnixTimeSeconds(long.Parse(text, CultureInfo.InvariantCulture)).UtcDateTime : otherwise;
 
-    private static DemoResponse UnimusPage<T>(IEnumerable<T> rows, IReadOnlyDictionary<string, string> query)
+    private static DemoResponse UnimusPage<T>(IEnumerable<T> rows, IReadOnlyDictionary<string, string> query) => UnimusPage(rows, query, row => row);
+
+    /// <summary>One page, writing out only its own rows: a large demo has thousands of configurations.</summary>
+    private static DemoResponse UnimusPage<T, TJson>(IEnumerable<T> rows, IReadOnlyDictionary<string, string> query, Func<T, TJson> write)
     {
         var all = rows.ToList();
         var page = query.TryGetValue("page", out var p) ? int.Parse(p, CultureInfo.InvariantCulture) : 0;
         var size = Math.Clamp(query.TryGetValue("size", out var s) ? int.Parse(s, CultureInfo.InvariantCulture) : 20, 1, 500);
         var pages = (all.Count + size - 1) / size;
-        return new DemoResponse(JsonSerializer.Serialize(new { data = all.Skip(page * size).Take(size), paginator = new { totalCount = all.Count, totalPages = pages, page, size } }, Json));
+        return new DemoResponse(JsonSerializer.Serialize(new { data = all.Skip(page * size).Take(size).Select(write), paginator = new { totalCount = all.Count, totalPages = pages, page, size } }, Json));
     }
 
     private static DemoResponse UnimusOk(object? data, int status = 200) => new(JsonSerializer.Serialize(new { data }, Json), Status: status);

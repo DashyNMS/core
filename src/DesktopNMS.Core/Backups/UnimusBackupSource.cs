@@ -186,6 +186,11 @@ public sealed class UnimusBackupSource : IConfigBackupSource
                 // Backups are already running, so what did start is still reported.
                 return total with { Unconfirmed = ids.Count - asked, Problem = ex.Message };
             }
+            catch (OperationCanceledException) when (asked > 0)
+            {
+                // Stopping here doesn't stop those, so the caller still hears about them.
+                return total with { Unconfirmed = ids.Count - asked, Problem = "Starting the rest was cancelled." };
+            }
         }
 
         return total;

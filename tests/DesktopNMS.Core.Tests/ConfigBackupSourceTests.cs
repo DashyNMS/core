@@ -15,7 +15,7 @@ namespace DesktopNMS.Core.Tests;
 /// <summary>Every device's configuration backups, read, compared and started through Unimus (#237).</summary>
 public sealed class ConfigBackupSourceTests
 {
-    private const string Secret = "enable secret example-only";
+    private const string ConfigText = "enable secret example-only";
 
     private static readonly DateTime Now = new(2026, 12, 31, 10, 0, 0, DateTimeKind.Utc);
 
@@ -186,6 +186,34 @@ public sealed class ConfigBackupSourceTests
     }
 
     [Fact]
+    public async Task What_started_is_still_reported_when_a_later_batch_is_cancelled()
+    {
+        using var cancel = new CancellationTokenSource();
+        var asked = 0;
+        var server = new StubUnimus
+        {
+            Job = _ =>
+            {
+                if (++asked == 2)
+                {
+                    cancel.Cancel();
+                    throw new OperationCanceledException(cancel.Token);
+                }
+
+                return (202, """{"data":{"accepted":200,"refused":0,"sentForDiscovery":0,"unManaged":0}}""");
+            },
+        };
+        using var api = server.Connect();
+        var ids = Enumerable.Range(1, 450).Select(i => i.ToString()).ToList();
+
+        var start = await Source(api).StartAsync(ids, cancel.Token);
+
+        Assert.Equal((200, 250), (start.Accepted, start.Unconfirmed));
+        Assert.NotNull(start.Problem);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Source(api).StartAsync(ids, cancel.Token));
+    }
+
+    [Fact]
     public async Task A_device_Unimus_no_longer_has_isnt_blamed_on_the_token()
     {
         var server = new StubUnimus { Job = _ => (403, """{"timestamp":1,"code":404,"error":"Not Found","message":"Devices not found [5]"}""") };
@@ -246,8 +274,8 @@ public sealed class ConfigBackupSourceTests
     }
 
     [Theory]
-    [InlineData(500, Secret)]
-    [InlineData(200, "<html>" + Secret)]
+    [InlineData(500, ConfigText)]
+    [InlineData(200, "<html>" + ConfigText)]
     public async Task Configuration_text_reaches_neither_an_error_nor_the_log(int status, string body)
     {
         var log = new RecordingLogger();
@@ -260,7 +288,7 @@ public sealed class ConfigBackupSourceTests
         var history = await Assert.ThrowsAsync<UnimusApiException>(() => api.GetBackupsAsync(1));
         var changed = await Assert.ThrowsAsync<UnimusApiException>(() => api.ListChangedDevicesAsync(Now, Now));
 
-        Assert.All(new[] { compare.ToString(), latest.ToString(), changed.ToString(), history.ToString(), string.Join('\n', log.Lines) }, text => Assert.DoesNotContain(Secret, text));
+        Assert.All(new[] { compare.ToString(), latest.ToString(), changed.ToString(), history.ToString(), string.Join('\n', log.Lines) }, text => Assert.DoesNotContain(ConfigText, text));
     }
 
     [Fact]
@@ -368,7 +396,7 @@ public sealed class ConfigBackupSourceTests
     private static string Device(int id, string name, string status = "SUCCESSFUL") => $$"""{"id":{{id}},"address":"192.0.2.{{id}}","description":"{{name}}","lastJobStatus":"{{status}}"}""";
 
     private static string Latest(int deviceId, int backupId, DateTime? since = null, DateTime? until = null, string type = "TEXT") =>
-        $$$"""{"deviceId":{{{deviceId}}},"address":"192.0.2.1","backup":{"id":{{{backupId}}},"validSince":{{{Unix(since ?? Now.AddHours(-3))}}},"validUntil":{{{(until is { } u ? Unix(u).ToString() : "null")}}},"type":"{{{type}}}","bytes":"{{{Convert.ToBase64String(Encoding.UTF8.GetBytes(Secret))}}}"}}""";
+        $$$"""{"deviceId":{{{deviceId}}},"address":"192.0.2.1","backup":{"id":{{{backupId}}},"validSince":{{{Unix(since ?? Now.AddHours(-3))}}},"validUntil":{{{(until is { } u ? Unix(u).ToString() : "null")}}},"type":"{{{type}}}","bytes":"{{{Convert.ToBase64String(Encoding.UTF8.GetBytes(ConfigText))}}}"}}""";
 
     /// <summary>Unimus with synthetic rows, paged as it pages them.</summary>
     private sealed class StubUnimus : HttpMessageHandler
