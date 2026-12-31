@@ -305,7 +305,7 @@ public interface IPortsApi
     Task<IReadOnlyList<Port>> ListAllNamesAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// GET /api/v0/ports with names plus status, speed, duplex, VLAN, MTU, last change, and traffic, error and packet rates -
+    /// GET /api/v0/ports with names plus status, speed, duplex, VLAN, MTU, last change, whether it's monitored, and traffic, error and packet rates -
     /// every port in the fleet, for the Access points page (#55) to show the
     /// state of each AP's switch port. Checked live: about 9,000 ports in
     /// 1.4 seconds.

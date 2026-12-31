@@ -533,7 +533,7 @@ internal sealed class PortsApi : IPortsApi
 
     public Task<IReadOnlyList<Port>> ListAllStatusAsync(CancellationToken cancellationToken = default)
         => _transport.GetCollectionAsync<Port>(
-            "ports?columns=port_id,device_id,ifName,ifDescr,ifAlias,ifOperStatus,ifAdminStatus,ifSpeed,ifDuplex,ifMtu,ifVlan,ifLastChange,"
+            "ports?columns=port_id,device_id,ifName,ifDescr,ifAlias,ifOperStatus,ifAdminStatus,ifSpeed,ifDuplex,ifMtu,ifVlan,ifLastChange,ignore,disabled,"
             + "ifInOctets_rate,ifOutOctets_rate,ifInErrors_rate,ifOutErrors_rate,ifInUcastPkts_rate,ifOutUcastPkts_rate",
             "ports",
             cancellationToken);

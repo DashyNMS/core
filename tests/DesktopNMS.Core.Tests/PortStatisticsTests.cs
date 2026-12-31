@@ -24,6 +24,19 @@ public class PortStatisticsTests
     }
 
     [Fact]
+    public async Task Every_port_says_whether_it_is_monitored()
+    {
+        var server = new LibreNmsFixtureServer().Serve("ports?", Dir + "all-ports.json");
+
+        var all = await new LibreNmsResourceApis(server).Ports.ListAllStatusAsync();
+
+        var columns = Assert.Single(server.Requests).Split("columns=")[1].Split(',');
+        Assert.Contains("ignore", columns);
+        Assert.Contains("disabled", columns);
+        Assert.Equal([(false, false), (true, false), (false, true)], all.Select(p => (p.Ignore, p.Disabled)));
+    }
+
+    [Fact]
     public async Task Rising_discards_have_a_total_a_change_and_a_rate_and_none_reads_as_zero()
     {
         var (ports, server) = Serve("statistics.json");
