@@ -188,6 +188,35 @@ public interface IDevicesApi
     /// confirmation message.
     /// </summary>
     Task<string> DeleteAsync(int deviceId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// GET /api/v0/devices?type=device_id. The devices this one depends on,
+    /// read afresh (#219): <see cref="GetAsync"/>'s route leaves them out. Read
+    /// them this way just before adding one, because
+    /// <see cref="SetParentsAsync"/> replaces the whole set. Empty when it has
+    /// none; null when the device isn't there or the server doesn't say.
+    /// </summary>
+    Task<IReadOnlyList<int>?> GetParentIdsAsync(int deviceId, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("This client doesn't read a device's parents.");
+
+    /// <summary>
+    /// POST /api/v0/devices/{id}/parents. Replaces every parent the device
+    /// has with these (#219), so adding one means sending the rest too. An
+    /// empty set removes them all. A device can't be its own parent; LibreNMS
+    /// doesn't check for longer loops, so ask
+    /// <see cref="Topology.DeviceDependencies.WouldLoop"/> first. A refusal is
+    /// a 403, and a server without the route a 404 (an unknown device is a 400).
+    /// </summary>
+    Task SetParentsAsync(int deviceId, IReadOnlyCollection<int> parentIds, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("This client doesn't change a device's parents.");
+
+    /// <summary>
+    /// DELETE /api/v0/devices/{id}/parents. Removes these parents, or every
+    /// one when <paramref name="parentIds"/> is null. Removing what isn't there
+    /// succeeds: LibreNMS calls it an error, but the device ends up as asked.
+    /// </summary>
+    Task RemoveParentsAsync(int deviceId, IReadOnlyCollection<int>? parentIds = null, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("This client doesn't change a device's parents.");
 }
 
 /// <summary>Distributed-poller group endpoints - see <see cref="AddDeviceRequest.PollerGroup"/>.</summary>

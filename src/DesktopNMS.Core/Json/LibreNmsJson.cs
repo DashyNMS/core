@@ -183,6 +183,49 @@ public sealed class LooseStringConverter : JsonConverter<string>
 }
 
 /// <summary>
+/// Reads the device ids LibreNMS joins with commas ("15,16"). None is sent as
+/// null, so it reads as an empty list, which leaves null for a response that
+/// didn't mention them at all.
+/// </summary>
+public sealed class DeviceIdListConverter : JsonConverter<IReadOnlyList<int>>
+{
+    public override bool HandleNull => true;
+
+    public override IReadOnlyList<int> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Number)
+        {
+            return reader.TryGetInt32(out var single) && single > 0 ? [single] : [];
+        }
+
+        if (reader.TokenType != JsonTokenType.String)
+        {
+            reader.Skip();
+            return [];
+        }
+
+        return (reader.GetString() ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(id => int.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? value : 0)
+            .Where(id => id > 0)
+            .Distinct()
+            .ToList();
+    }
+
+    public override void Write(Utf8JsonWriter writer, IReadOnlyList<int> value, JsonSerializerOptions options)
+    {
+        if (value is null || value.Count == 0)
+        {
+            writer.WriteNullValue();
+        }
+        else
+        {
+            writer.WriteStringValue(string.Join(',', value.Select(id => id.ToString(CultureInfo.InvariantCulture))));
+        }
+    }
+}
+
+/// <summary>
 /// Parses the MySQL DATETIME shape LibreNMS emits ("2024-05-01 09:31:07"),
 /// falling back to ISO-8601 and Unix seconds.
 /// </summary>

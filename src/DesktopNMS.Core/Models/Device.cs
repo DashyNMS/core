@@ -146,6 +146,18 @@ public sealed class Device
     [JsonPropertyName("dependency_parent_hostname")]
     public string? DependencyParentHostname { get; set; }
 
+    /// <summary>
+    /// The devices this one depends on (#219). Empty when it has none. Null
+    /// when the response didn't say: only the device list carries them, and
+    /// <c>GET devices/{id}</c> leaves them out, so null must never be shown or
+    /// written back as "none". An id that isn't in the list is a device this
+    /// account can't see.
+    /// </summary>
+    [JsonPropertyName("dependency_parent_id")]
+    [JsonConverter(typeof(DesktopNMS.Core.Json.DeviceIdListConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<int>? ParentIds { get; set; }
+
     /// <summary>When LibreNMS first added this device.</summary>
     [JsonPropertyName("inserted")]
     public DateTime? Inserted { get; set; }

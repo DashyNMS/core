@@ -17,8 +17,9 @@ namespace DesktopNMS.Core.Demo;
 /// with <c>{"status":"ok", …}</c> envelopes. <c>/faults</c> answers 404, as
 /// 26.9 does, so Core reads the example alerts from <c>/alerts</c>. A missing
 /// device, port, FDB or network entry is LibreNMS's 404 with its message.
-/// Writes (anything but GET) are accepted and forgotten: nothing a demo does
-/// changes it. <c>/pollers</c> and <c>/pollers/log</c> answer too: three
+/// Writes (anything but GET) are accepted and forgotten, except a device's
+/// parents: those are kept until the demo ends, so setting up dependencies
+/// can be tried from start to finish. <c>/pollers</c> and <c>/pollers/log</c> answer too: three
 /// cluster nodes, one of them silent since its site went down. Anything else gets an empty success, marked
 /// <see cref="DemoResponse.Unhandled"/>. A path LibreNMS would reject, such as
 /// a malformed id, answers 400, also marked unhandled.
@@ -34,7 +35,8 @@ namespace DesktopNMS.Core.Demo;
 /// the rate its ports report.
 /// </para>
 /// <para>
-/// It's built once and only read afterwards, so any number of requests may
+/// It's built once, and what little changes afterwards is safe to change
+/// while it's read, so any number of requests may
 /// be answered at once.
 /// </para>
 /// </remarks>
@@ -91,7 +93,7 @@ public sealed class DemoResponder
     /// <summary>Answers one API request.</summary>
     /// <param name="method">"GET", "POST", "PUT", "PATCH" or "DELETE".</param>
     /// <param name="pathAndQuery">The request's path and query, such as "/api/v0/devices?type=all".</param>
-    /// <param name="body">A write's body, which is read and forgotten.</param>
+    /// <param name="body">A write's body.</param>
     public DemoResponse Respond(string method, string pathAndQuery, string? body = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(method);
