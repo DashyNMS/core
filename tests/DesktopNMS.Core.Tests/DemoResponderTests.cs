@@ -130,6 +130,12 @@ public sealed class DemoResponderTests : IDisposable
         var svg = _demo.Respond("GET", $"/api/v0/devices/{lobby}/device_wireless_clients?from=-1d&width=600&height=200").Body;
         Assert.Contains("2.4 GHz", svg, StringComparison.Ordinal);
         Assert.Contains("5 GHz", svg, StringComparison.Ordinal);
+
+        // A signal is below zero, and its axis says so.
+        var signal = _demo.Respond("GET", $"/api/v0/devices/{lobby}/device_wireless_power?from=-1d&width=600&height=200").Body;
+        Assert.Contains(">-111</text>", signal, StringComparison.Ordinal);
+        Assert.Contains(">0</text>", signal, StringComparison.Ordinal);
+        Assert.DoesNotContain(">111</text>", signal, StringComparison.Ordinal);
     }
 
     [Fact]
