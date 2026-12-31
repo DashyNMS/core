@@ -50,6 +50,7 @@ internal sealed partial class DemoFleet
         AddDevices();
         AddLinks();
         AddSensors();
+        AddWireless();
         AddRules();
         AddAlerts();
         AddEvents();
@@ -553,9 +554,21 @@ internal sealed partial class DemoFleet
             case "maintenance":
                 return Ok(new Dictionary<string, object?> { ["is_under_maintenance"] = false });
 
+            case "wireless-sensors" when WirelessSensors(device).ToList() is { Count: > 0 } readings:
+                return Collection("wireless_sensors", readings);
+
+            case "wireless" when parts.Length == 3:
+                return Collection("graphs", WirelessGraphs(device));
+
             case var other when !query.ContainsKey("from"):
-                // A list this demo has nothing for: wireless, ARP, VLANs, ...
+                // A list this demo has nothing for: ARP, VLANs, a device without a radio, ...
                 return Ok(new(), unhandled: !other.Equals("wireless-sensors", StringComparison.Ordinal));
+
+            case var wirelessGraph when WirelessLines(device, wirelessGraph) is { Count: > 0 } lines:
+                return Graph(
+                    _graphs.Sensors(width, height, Seed(device.Name + wirelessGraph), lines),
+                    query,
+                    legend: !(query.TryGetValue("legend", out var wirelessLegend) && wirelessLegend == "no"));
 
             case var sensorGraph when sensorGraph.StartsWith("device_", StringComparison.Ordinal)
                                       && SensorsOf(device, sensorGraph["device_".Length..]) is { Count: > 0 } classSensors:

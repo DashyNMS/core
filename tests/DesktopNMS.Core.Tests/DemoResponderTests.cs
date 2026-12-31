@@ -97,6 +97,48 @@ public sealed class DemoResponderTests : IDisposable
     }
 
     [Fact]
+    public async Task Wireless_readings_come_from_the_controller_and_access_points_only()
+    {
+        var devices = await _client.Devices.ListAsync();
+        async Task<Devices.WirelessControllerSummary> Summary(string hostname)
+        {
+            var id = devices.Single(device => device.Hostname == hostname + ".example.net").DeviceId;
+            return Devices.WirelessFleet.Summarise(id, await _client.Devices.GetWirelessSensorsAsync(id));
+        }
+
+        var controller = await Summary("wlc-01");
+        Assert.Equal((29, 131, AlertSeverity.Ok), (controller.ApCount, controller.Clients, controller.Severity));
+
+        // Its signal is what the example rule and event log complain about.
+        var lobby = await Summary("ap-lobby-3");
+        Assert.Null(lobby.ApCount);
+        Assert.Equal((14, AlertSeverity.Critical), (lobby.Clients, lobby.Severity));
+
+        Assert.False((await Summary("core-sw-01")).HasAny);
+    }
+
+    [Fact]
+    public async Task Each_wireless_class_a_device_reports_has_its_own_graph()
+    {
+        var lobby = (await _client.Devices.ListAsync()).Single(device => device.Hostname == "ap-lobby-3.example.net").DeviceId;
+
+        var graphs = await _client.Graphs.ListWirelessAsync(lobby);
+
+        Assert.Equal(
+            ["device_wireless_clients", "device_wireless_power", "device_wireless_noise-floor", "device_wireless_utilization"],
+            graphs.Select(graph => graph.Name));
+        var svg = _demo.Respond("GET", $"/api/v0/devices/{lobby}/device_wireless_clients?from=-1d&width=600&height=200").Body;
+        Assert.Contains("2.4 GHz", svg, StringComparison.Ordinal);
+        Assert.Contains("5 GHz", svg, StringComparison.Ordinal);
+
+        // A signal is below zero, and its axis says so.
+        var signal = _demo.Respond("GET", $"/api/v0/devices/{lobby}/device_wireless_power?from=-1d&width=600&height=200").Body;
+        Assert.Contains(">-111</text>", signal, StringComparison.Ordinal);
+        Assert.Contains(">0</text>", signal, StringComparison.Ordinal);
+        Assert.DoesNotContain(">111</text>", signal, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Every_area_a_demo_shows_has_example_data()
     {
         var devices = await _client.Devices.ListAsync();

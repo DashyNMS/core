@@ -55,12 +55,15 @@ internal sealed class DemoGraphs(TimeProvider time)
     {
         string[] colours = ["#CC0000", "#008C00", "#4096EE", "#73880A", "#D01F3C", "#36393D", "#FF0084"];
         var max = Math.Max(1, sensors.Count == 0 ? 1 : sensors.Max(s => Math.Abs(s.Current))) * 1.4;
+
+        // A signal in dBm is below zero, so its axis runs up to zero rather than from it.
+        var below = sensors.Count > 0 && sensors.All(s => s.Current < 0);
         var lines = sensors.Select((s, i) =>
         {
             var values = Series(seed + i * 11, Math.Clamp(Math.Abs(s.Current) / max, 0.05, 0.9), 0.04);
-            return new Line(values, null, colours[i % colours.Length], s.Name);
+            return new Line(below ? values.Select(v => 1 - v).ToArray() : values, null, colours[i % colours.Length], s.Name);
         }).ToList();
-        return new DemoChart(this, width, height, string.Empty, Math.Round(max), lines);
+        return new DemoChart(this, width, height, string.Empty, below ? -Math.Round(max) : Math.Round(max), lines);
     }
 
     /// <summary>The graph without its legend, as LibreNMS draws it for "legend=no".</summary>
@@ -160,9 +163,12 @@ internal sealed class DemoGraphs(TimeProvider time)
     /// <summary>The fleet's clock, read once per chart.</summary>
     internal DateTime Now() => time.GetLocalNow().DateTime;
 
-    /// <summary>The value at the g-th of four gridlines up the side.</summary>
+    /// <summary>The value at the g-th of four gridlines up the side: from zero to max, or up to zero from a max below it.</summary>
     internal static string ValueLabel(string unit, double max, int g)
-        => unit == "bps" ? string.Create(CultureInfo.InvariantCulture, $"{max * g / 4:0.#} G") : string.Create(CultureInfo.InvariantCulture, $"{max * g / 4:0.#}");
+    {
+        var value = max < 0 && g == 4 ? 0 : max * (max < 0 ? 4 - g : g) / 4;
+        return value.ToString("0.#", CultureInfo.InvariantCulture) + (unit == "bps" ? " G" : string.Empty);
+    }
 
     /// <summary>The time under the given hour of the last day.</summary>
     internal static string TimeLabel(DateTime now, int hour) => now.AddHours(hour - 24).ToString("HH:00", CultureInfo.InvariantCulture);
