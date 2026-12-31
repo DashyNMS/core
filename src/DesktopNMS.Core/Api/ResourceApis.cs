@@ -411,6 +411,60 @@ internal sealed class DevicesApi : IDevicesApi
 
         return "Device deleted.";
     }
+
+    public async Task<IReadOnlyList<int>?> GetParentIdsAsync(int deviceId, CancellationToken cancellationToken = default)
+    {
+        var url = "devices?type=device_id&query=" + deviceId.ToString(CultureInfo.InvariantCulture);
+        var devices = await _transport.GetCollectionAsync<Device>(url, "devices", cancellationToken).ConfigureAwait(false);
+        return devices.FirstOrDefault(d => d.DeviceId == deviceId)?.ParentIds;
+    }
+
+    public async Task SetParentsAsync(int deviceId, IReadOnlyCollection<int> parentIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(parentIds);
+        if (parentIds.Contains(deviceId))
+        {
+            throw new ArgumentException("A device can't be its own parent.", nameof(parentIds));
+        }
+
+        if (parentIds.Count == 0)
+        {
+            // POST has no way to say "none": an empty list is a 400.
+            await RemoveParentsAsync(deviceId, null, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        using var _ = await _transport.SendAsync(HttpMethod.Post, ParentsUrl(deviceId), new DeviceParentsRequest(parentIds), cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task RemoveParentsAsync(int deviceId, IReadOnlyCollection<int>? parentIds = null, CancellationToken cancellationToken = default)
+    {
+        // LibreNMS reads an empty list as "all of them", which is not what
+        // removing none of them means.
+        if (parentIds is { Count: 0 })
+        {
+            return;
+        }
+
+        try
+        {
+            using var _ = await _transport.SendAsync(HttpMethod.Delete, ParentsUrl(deviceId), parentIds is null ? null : new DeviceParentsRequest(parentIds), cancellationToken).ConfigureAwait(false);
+        }
+        catch (LibreNmsApiException ex) when (ex.StatusCode == System.Net.HttpStatusCode.BadRequest
+                                              && ex.ServerMessage?.StartsWith("Device dependency cannot be deleted", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            // Its answer when nothing was removed: unknown devices get other messages.
+        }
+    }
+
+    private static string ParentsUrl(int deviceId) => "devices/" + deviceId.ToString(CultureInfo.InvariantCulture) + "/parents";
+}
+
+/// <summary>The body of both parent writes: LibreNMS takes the ids as one comma-separated string, not an array.</summary>
+internal sealed class DeviceParentsRequest(IEnumerable<int> parentIds)
+{
+    [System.Text.Json.Serialization.JsonPropertyName("parent_ids")]
+    public string ParentIds { get; } = string.Join(',', parentIds.Distinct().Select(id => id.ToString(CultureInfo.InvariantCulture)));
 }
 
 internal sealed class UpdateDeviceFieldsRequest

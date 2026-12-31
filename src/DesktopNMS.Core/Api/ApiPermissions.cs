@@ -20,7 +20,7 @@ public enum ApiPermission
 
     AddDevices,
 
-    /// <summary>Editing, renaming and scheduling maintenance for a device - all "can:update" on the device.</summary>
+    /// <summary>Editing, renaming, scheduling maintenance for and setting the parents of a device - all "can:update" on the device.</summary>
     EditDevices,
 
     DeleteDevices,
@@ -65,6 +65,8 @@ public sealed class ApiPermissions
         (HttpMethod.Patch, Route("devices/[^/]+"), ApiPermission.EditDevices),
         (HttpMethod.Patch, Route("devices/[^/]+/rename/[^/]+"), ApiPermission.EditDevices),
         (HttpMethod.Post, Route("devices/[^/]+/maintenance"), ApiPermission.EditDevices),
+        (HttpMethod.Post, Route("devices/[^/]+/parents"), ApiPermission.EditDevices),
+        (HttpMethod.Delete, Route("devices/[^/]+/parents"), ApiPermission.EditDevices),
         (HttpMethod.Delete, Route("devices/[^/]+"), ApiPermission.DeleteDevices),
 
         (HttpMethod.Post, Route("devicegroups"), ApiPermission.CreateGroups),

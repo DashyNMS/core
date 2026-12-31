@@ -58,6 +58,7 @@ internal sealed partial class DemoFleet
         // After the default network, so its ids, and the sensors and links made from them, stay as they are.
         AddScaledDevices();
         AddScaledActivity();
+        AddParents();
     }
 
     /// <summary>The device the screenshots open Device Details on.</summary>
@@ -326,9 +327,14 @@ internal sealed partial class DemoFleet
         var parts = path["/api/v0/".Length..].Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries)
             .Select(Uri.UnescapeDataString).ToArray();
 
-        // Writes: accepted and forgotten - nothing is changed by a demo.
+        // Writes: accepted and forgotten, but for a device's parents (see DemoFleet.Parents).
         if (method != "GET")
         {
+            if (parts.Length == 3 && parts[0] == "devices" && parts[2] == "parents")
+            {
+                return WriteParents(method, parts[1], body);
+            }
+
             return Ok(new Dictionary<string, object?> { ["message"] = "ok" });
         }
 
@@ -369,6 +375,9 @@ internal sealed partial class DemoFleet
 
             case "ports" when parts.Length >= 2:
                 return PortRoute(parts, query);
+
+            case "devices" when parts.Length == 1 && query.TryGetValue("type", out var by) && by == "device_id":
+                return Collection("devices", _devices.Where(d => query.TryGetValue("query", out var wanted) && d.Id.ToString(CultureInfo.InvariantCulture) == wanted).Select(DeviceJson));
 
             case "devices" when parts.Length == 1:
                 return Collection("devices", _devices.Select(DeviceJson));
@@ -456,7 +465,14 @@ internal sealed partial class DemoFleet
 
         if (parts.Length == 2)
         {
-            return Collection("devices", new[] { DeviceJson(device) });
+            // LibreNMS gives the parents in the list and leaves them out here (#219).
+            var json = DeviceJson(device);
+            return Collection("devices", new[]
+            {
+                json.GetType().GetProperties()
+                    .Where(p => !p.Name.StartsWith("dependency_parent_", StringComparison.Ordinal))
+                    .ToDictionary(p => p.Name, p => p.GetValue(json)),
+            });
         }
 
         var width = query.TryGetValue("width", out var w) ? int.Parse(w, CultureInfo.InvariantCulture) : 600;
@@ -984,6 +1000,8 @@ internal sealed partial class DemoFleet
             ignore = 0,
             uptime = d.Up ? 18_489_600L + d.Id % 365 * 86_400L : 0L,
             poller_group = PollerGroupOf(d),
+            dependency_parent_id = JoinParents(d, p => p.Id.ToString(CultureInfo.InvariantCulture)),
+            dependency_parent_hostname = JoinParents(d, p => p.Name + ".example.net"),
         };
     }
 
