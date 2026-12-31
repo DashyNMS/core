@@ -297,9 +297,10 @@ public interface IPortsApi
     Task<IReadOnlyList<Port>> ListForDeviceAsync(int deviceId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// GET /api/v0/ports with just port_id, device_id, ifName and ifDescr -
-    /// every port in the fleet, for naming the ends of the network map's
-    /// links (see <see cref="Topology.NetworkTopology.Build"/>). Checked
+    /// GET /api/v0/ports with just port_id, device_id, ifName, ifDescr
+    /// and ifVrf - every port in the fleet, for naming the ends of the network
+    /// map's links (see <see cref="Topology.NetworkTopology.Build"/>), the
+    /// interfaces OSPF neighbours are on, and those in each VRF (#221). Checked
     /// live: about 1.4 MB for 9,000 ports, fine to fetch alongside the links.
     /// </summary>
     Task<IReadOnlyList<Port>> ListAllNamesAsync(CancellationToken cancellationToken = default);
@@ -549,11 +550,14 @@ public interface IDeviceHealthApi
 }
 
 /// <summary>
-/// Routing data for one device (#53): BGP sessions, OSPF/OSPFv3 neighbours
-/// and VRFs. LibreNMS answers "none" differently per route - an empty list,
-/// a 404 ("VRFs do not exist") or a 500 ("Error retrieving ospfv3_nbrs") -
-/// so every method here turns "none" into an empty list and only throws for
-/// a real failure.
+/// Routing data for one device (#53) or for every device this account can see
+/// (#221): BGP sessions, OSPF/OSPFv3 neighbours and VRFs. LibreNMS answers
+/// "none" differently per route - an empty list, a 404 ("VRFs do not exist")
+/// or a 500 ("Error retrieving ospfv3_nbrs") - so every method here turns
+/// "none" into an empty list and only throws for a real failure: a 403 when
+/// the account may not see routing, and any other 404 when the server has no
+/// such route. BGP is allowed separately from OSPF and VRFs, so one can be
+/// refused while the others answer.
 /// </summary>
 public interface IRoutingApi
 {
@@ -568,4 +572,20 @@ public interface IRoutingApi
 
     /// <summary>GET /api/v0/routing/vrf?hostname={id} - a 404 when there are none.</summary>
     Task<IReadOnlyList<Vrf>> ListVrfsAsync(int deviceId, CancellationToken cancellationToken = default);
+
+    /// <summary>GET /api/v0/bgp - every device's sessions in one request, or those matching <paramref name="filter"/>.</summary>
+    Task<IReadOnlyList<BgpSession>> ListAllBgpSessionsAsync(BgpSessionFilter? filter = null, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("This client doesn't read the whole network's routing.");
+
+    /// <summary>GET /api/v0/ospf - every device's neighbours in one request.</summary>
+    Task<IReadOnlyList<OspfNeighbour>> ListAllOspfNeighboursAsync(CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("This client doesn't read the whole network's routing.");
+
+    /// <summary>GET /api/v0/ospfv3 - every device's neighbours in one request.</summary>
+    Task<IReadOnlyList<Ospfv3Neighbour>> ListAllOspfv3NeighboursAsync(CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("This client doesn't read the whole network's routing.");
+
+    /// <summary>GET /api/v0/routing/vrf - every device's VRFs in one request.</summary>
+    Task<IReadOnlyList<Vrf>> ListAllVrfsAsync(CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("This client doesn't read the whole network's routing.");
 }

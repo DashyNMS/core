@@ -55,6 +55,7 @@ internal sealed partial class DemoFleet
         AddAlerts();
         AddEvents();
         AddEndpoints();
+        AddRouting();
 
         // After the default network, so its ids, and the sensors and links made from them, stay as they are.
         AddScaledDevices();
@@ -274,7 +275,7 @@ internal sealed partial class DemoFleet
     /// its traffic, a few dropped inbound each poll on a port that's erroring
     /// too, and broadcast and multicast at a steady trickle.
     /// </summary>
-    private static Dictionary<string, object?> WithStatistics(ExamplePort p)
+    private Dictionary<string, object?> WithStatistics(ExamplePort p)
     {
         var port = PortJson(p);
         var row = port.GetType().GetProperties().ToDictionary(x => x.Name, x => x.GetValue(port));
@@ -315,7 +316,7 @@ internal sealed partial class DemoFleet
         return row;
     }
 
-    // ------------------------------------------------------------ routing
+    // ------------------------------------------------------------ requests
 
     public DemoResponse Handle(string method, string target, string body)
     {
@@ -347,6 +348,11 @@ internal sealed partial class DemoFleet
         if (parts.Length == 0)
         {
             return Ok(new());
+        }
+
+        if (RoutingRoute(parts, query) is { } routing)
+        {
+            return routing;
         }
 
         switch (parts[0])
@@ -1024,7 +1030,7 @@ internal sealed partial class DemoFleet
         };
     }
 
-    private static object PortJson(ExamplePort p) => new
+    private object PortJson(ExamplePort p) => new
     {
         port_id = p.Id,
         device_id = p.DeviceId,
@@ -1036,6 +1042,7 @@ internal sealed partial class DemoFleet
         ifSpeed = p.Speed,
         ifDuplex = "fullDuplex",
         ifMtu = 9216,
+        ifVrf = VrfOf(p),
         ifPhysAddress = "02:00:5e:" + (p.Id / 256 % 256).ToString("x2", CultureInfo.InvariantCulture) + ":" + (p.Id % 256).ToString("x2", CultureInfo.InvariantCulture) + ":" + ((p.Id >> 16) + 1).ToString("x2", CultureInfo.InvariantCulture),
         ifOperStatus = p.Up ? "up" : "down",
         ifAdminStatus = "up",

@@ -529,7 +529,7 @@ internal sealed class PortsApi : IPortsApi
     public PortsApi(ILibreNmsTransport transport) => _transport = transport;
 
     public Task<IReadOnlyList<Port>> ListAllNamesAsync(CancellationToken cancellationToken = default)
-        => _transport.GetCollectionAsync<Port>("ports?columns=port_id,device_id,ifName,ifDescr", "ports", cancellationToken);
+        => _transport.GetCollectionAsync<Port>("ports?columns=port_id,device_id,ifName,ifDescr,ifVrf", "ports", cancellationToken);
 
     public Task<IReadOnlyList<Port>> ListAllStatusAsync(CancellationToken cancellationToken = default)
         => _transport.GetCollectionAsync<Port>(
@@ -1379,24 +1379,48 @@ internal sealed class RoutingApi : IRoutingApi
     public RoutingApi(ILibreNmsTransport transport) => _transport = transport;
 
     public Task<IReadOnlyList<BgpSession>> ListBgpSessionsAsync(int deviceId, CancellationToken cancellationToken = default)
-        => _transport.GetCollectionAsync<BgpSession>("bgp?hostname=" + Id(deviceId), "bgp_sessions", cancellationToken);
+        => Bgp(OneDevice(deviceId), cancellationToken);
 
     public Task<IReadOnlyList<OspfNeighbour>> ListOspfNeighboursAsync(int deviceId, CancellationToken cancellationToken = default)
-        => _transport.GetCollectionAsync<OspfNeighbour>("ospf?hostname=" + Id(deviceId), "ospf_neighbours", cancellationToken);
+        => Ospf(OneDevice(deviceId), cancellationToken);
 
     public Task<IReadOnlyList<Ospfv3Neighbour>> ListOspfv3NeighboursAsync(int deviceId, CancellationToken cancellationToken = default)
+        => Ospfv3(OneDevice(deviceId), cancellationToken);
+
+    public Task<IReadOnlyList<Vrf>> ListVrfsAsync(int deviceId, CancellationToken cancellationToken = default)
+        => Vrfs(OneDevice(deviceId), cancellationToken);
+
+    public Task<IReadOnlyList<BgpSession>> ListAllBgpSessionsAsync(BgpSessionFilter? filter = null, CancellationToken cancellationToken = default)
+        => Bgp(filter?.ToQueryString() ?? string.Empty, cancellationToken);
+
+    public Task<IReadOnlyList<OspfNeighbour>> ListAllOspfNeighboursAsync(CancellationToken cancellationToken = default)
+        => Ospf(string.Empty, cancellationToken);
+
+    public Task<IReadOnlyList<Ospfv3Neighbour>> ListAllOspfv3NeighboursAsync(CancellationToken cancellationToken = default)
+        => Ospfv3(string.Empty, cancellationToken);
+
+    public Task<IReadOnlyList<Vrf>> ListAllVrfsAsync(CancellationToken cancellationToken = default)
+        => Vrfs(string.Empty, cancellationToken);
+
+    private Task<IReadOnlyList<BgpSession>> Bgp(string query, CancellationToken cancellationToken)
+        => _transport.GetCollectionAsync<BgpSession>("bgp" + query, "bgp_sessions", cancellationToken);
+
+    private Task<IReadOnlyList<OspfNeighbour>> Ospf(string query, CancellationToken cancellationToken)
+        => _transport.GetCollectionAsync<OspfNeighbour>("ospf" + query, "ospf_neighbours", cancellationToken);
+
+    private Task<IReadOnlyList<Ospfv3Neighbour>> Ospfv3(string query, CancellationToken cancellationToken)
         => EmptyWhen(
-            _transport.GetCollectionAsync<Ospfv3Neighbour>("ospfv3?hostname=" + Id(deviceId), "ospfv3_neighbours", cancellationToken),
+            _transport.GetCollectionAsync<Ospfv3Neighbour>("ospfv3" + query, "ospfv3_neighbours", cancellationToken),
             System.Net.HttpStatusCode.InternalServerError,
             "Error retrieving ospfv3_nbrs");
 
-    public Task<IReadOnlyList<Vrf>> ListVrfsAsync(int deviceId, CancellationToken cancellationToken = default)
+    private Task<IReadOnlyList<Vrf>> Vrfs(string query, CancellationToken cancellationToken)
         => EmptyWhen(
-            _transport.GetCollectionAsync<Vrf>("routing/vrf?hostname=" + Id(deviceId), "vrfs", cancellationToken),
+            _transport.GetCollectionAsync<Vrf>("routing/vrf" + query, "vrfs", cancellationToken),
             System.Net.HttpStatusCode.NotFound,
             "VRFs do not exist");
 
-    private static string Id(int deviceId) => deviceId.ToString(CultureInfo.InvariantCulture);
+    private static string OneDevice(int deviceId) => "?hostname=" + deviceId.ToString(CultureInfo.InvariantCulture);
 
     private static Task<IReadOnlyList<T>> EmptyWhen<T>(Task<IReadOnlyList<T>> request, System.Net.HttpStatusCode status, string message)
         => NoneFound.AsEmpty(request, status, message);

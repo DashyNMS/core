@@ -1,0 +1,7 @@
+{
+  "status": "ok",
+  "ospfv3_neighbours": [
+    { "id": 1, "device_id": 11, "ospfv3_instance_id": 1, "port_id": 101, "router_id": "192.0.2.250", "ospfv3NbrIfIndex": 3, "ospfv3NbrIfInstId": 0, "ospfv3NbrRtrId": 3221226234, "ospfv3NbrAddressType": "ipv6", "ospfv3NbrAddress": "fe80:0000:0000:0000:0000:0000:0000:0002", "ospfv3NbrOptions": 19, "ospfv3NbrPriority": 1, "ospfv3NbrState": "full", "ospfv3NbrEvents": 6, "ospfv3NbrLsRetransQLen": 0, "ospfv3NbrHelloSuppressed": "false", "ospfv3NbrIfId": 3, "ospfv3NbrRestartHelperStatus": "notHelping", "ospfv3NbrRestartHelperAge": 0, "ospfv3NbrRestartHelperExitReason": "none", "context_name": "" }
+  ],
+  "count": 1
+}

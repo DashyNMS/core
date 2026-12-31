@@ -1,0 +1,8 @@
+{
+  "status": "ok",
+  "vrfs": [
+    { "vrf_id": 7, "vrf_oid": "5.71.85.69.83.84", "vrf_name": "GUEST", "bgpLocalAs": 65001, "mplsVpnVrfRouteDistinguisher": "65001:20", "mplsVpnVrfDescription": "Guest", "device_id": 12 },
+    { "vrf_id": 8, "vrf_oid": "1", "vrf_name": "Mgmt-vrf", "bgpLocalAs": null, "mplsVpnVrfRouteDistinguisher": null, "mplsVpnVrfDescription": "", "device_id": 11 }
+  ],
+  "count": 2
+}
