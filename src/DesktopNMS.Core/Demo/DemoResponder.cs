@@ -25,6 +25,10 @@ namespace DesktopNMS.Core.Demo;
 /// a malformed id, answers 400, also marked unhandled.
 /// </para>
 /// <para>
+/// The backup contract: paths under <c>/api/v2/</c> answer as Unimus does, for
+/// <see cref="BackupConnection"/>. A backup that's started runs at once.
+/// </para>
+/// <para>
 /// The graph contract: <c>devices/{id}/graphs/…</c> and
 /// <c>devices/{id}/ports/{port}/…</c> return SVG drawn as rrdtool draws it,
 /// in LibreNMS's colours, at the width and height asked for and without the
@@ -72,6 +76,10 @@ public sealed class DemoResponder
     /// </summary>
     public Api.LibreNmsConnection Connection(int timeoutSeconds = 30)
         => new Api.LibreNmsConnection(Address, Token, timeoutSeconds: timeoutSeconds).WithHandler(() => new DemoMessageHandler(this));
+
+    /// <summary>The example network's backup server, answered in the same process: Unimus's API at the same address.</summary>
+    public Api.UnimusConnection BackupConnection(int timeoutSeconds = 30)
+        => new Api.UnimusConnection(Address, Token, timeoutSeconds: timeoutSeconds).WithHandler(() => new DemoMessageHandler(this));
 
     /// <summary>The device a demo opens to show off a device's pages.</summary>
     public int FeaturedDeviceId => _fleet.FeaturedDeviceId;

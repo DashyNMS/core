@@ -215,6 +215,13 @@ public sealed class AppSettings
     /// <summary>Unimus config-backup integration (issue #115) - see <see cref="UnimusSettings"/>. The API token itself is encrypted separately by <see cref="Security.IUnimusTokenProtector"/>, the same split as the main LibreNMS token.</summary>
     public UnimusSettings Unimus { get; set; } = new();
 
+    public const int DefaultBackupOverdueDays = 7;
+
+    public const int MaxBackupOverdueDays = 365;
+
+    /// <summary>How many days without a configuration backup make a device's overdue (#237). Whichever product takes them.</summary>
+    public int BackupOverdueDays { get; set; } = DefaultBackupOverdueDays;
+
     /// <summary>Graylog log integration (issue #114) - see <see cref="GraylogSettings"/>. The password itself is encrypted separately by <see cref="Security.IGraylogPasswordProtector"/>, the same split as the Unimus token.</summary>
     public GraylogSettings Graylog { get; set; } = new();
 
@@ -602,6 +609,7 @@ public sealed class AppSettings
         Notifications = Notifications.Clone(),
         Filter = Filter.Clone(),
         Unimus = Unimus.Clone(),
+        BackupOverdueDays = BackupOverdueDays,
         Graylog = Graylog.Clone(),
         DbmThresholds = DbmThresholds.Clone(),
         SignalThresholds = SignalThresholds.Clone(),
@@ -675,6 +683,7 @@ public sealed class AppSettings
         Notifications ??= new NotificationSettings();
         Filter ??= new AlertFilterSettings();
         Unimus ??= new UnimusSettings();
+        BackupOverdueDays = Math.Clamp(BackupOverdueDays, 1, MaxBackupOverdueDays);
         Unimus.TrustedCertificates ??= new List<string>();
         Graylog ??= new GraylogSettings();
         Graylog.TrustedCertificates ??= new List<string>();

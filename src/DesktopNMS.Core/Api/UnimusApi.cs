@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using DesktopNMS.Core.Models;
 using DesktopNMS.Core.Security;
 using Microsoft.Extensions.Logging;
@@ -33,6 +34,25 @@ public sealed class UnimusApi : IUnimusApi, IDisposable
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
+    };
+
+    /// <summary>Skips <see cref="UnimusBackup.Bytes"/>, so its text is never made into a string.</summary>
+    private static readonly JsonSerializerOptions WithoutContent = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver
+        {
+            Modifiers =
+            {
+                static type =>
+                {
+                    if (type.Type == typeof(UnimusBackup) && type.Properties.FirstOrDefault(p => p.Name == "bytes") is { } bytes)
+                    {
+                        type.Properties.Remove(bytes);
+                    }
+                },
+            },
+        },
     };
 
     private readonly ILogger<UnimusApi> _logger;
@@ -70,12 +90,14 @@ public sealed class UnimusApi : IUnimusApi, IDisposable
         }
     }
 
+    public event EventHandler? ConfigurationChanged;
+
     /// <summary>Points this client at a Unimus instance. Safe to call repeatedly; the previous client and handler are disposed.</summary>
     public void Configure(UnimusConnection connection)
     {
         ArgumentNullException.ThrowIfNull(connection);
 
-        var handler = new SocketsHttpHandler
+        var sockets = new SocketsHttpHandler
         {
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
             AllowAutoRedirect = true,
@@ -87,11 +109,18 @@ public sealed class UnimusApi : IUnimusApi, IDisposable
         _rejectedCertificate = null;
         if (connection.AllowUntrustedCertificate)
         {
-            handler.SslOptions.RemoteCertificateValidationCallback = CertificateTrust.CreateCallback(
+            sockets.SslOptions.RemoteCertificateValidationCallback = CertificateTrust.CreateCallback(
                 connection.WebRoot.Host,
                 allowUntrusted: true,
                 connection.TrustedCertificates,
                 details => _rejectedCertificate = details);
+        }
+
+        HttpMessageHandler handler = sockets;
+        if (connection.Handler is { } create)
+        {
+            sockets.Dispose();
+            handler = create();
         }
 
         var http = new HttpClient(handler, disposeHandler: false)
@@ -120,6 +149,7 @@ public sealed class UnimusApi : IUnimusApi, IDisposable
         oldHandler?.Dispose();
 
         _logger.LogInformation("Unimus client configured for {ApiBase}", connection.ApiBase);
+        ConfigurationChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>Disables the integration; subsequent calls fail as "not configured".</summary>
@@ -139,6 +169,10 @@ public sealed class UnimusApi : IUnimusApi, IDisposable
 
         oldHttp?.Dispose();
         oldHandler?.Dispose();
+        if (oldHttp is not null)
+        {
+            ConfigurationChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     public async Task<UnimusDevice?> FindDeviceAsync(string address, CancellationToken cancellationToken = default)
@@ -170,7 +204,7 @@ public sealed class UnimusApi : IUnimusApi, IDisposable
             using var response = await SendAsync(HttpMethod.Get, $"devices?page={page}&size={pageSize}", cancellationToken).ConfigureAwait(false);
             await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-            var envelope = await response.Content.ReadFromJsonAsync<UnimusPagedEnvelope<UnimusDevice>>(JsonOptions, cancellationToken).ConfigureAwait(false);
+            var envelope = await ReadAsync<UnimusPagedEnvelope<UnimusDevice>>(response, JsonOptions, cancellationToken).ConfigureAwait(false);
             devices.AddRange(envelope?.Data ?? new List<UnimusDevice>());
             totalPages = envelope?.Paginator?.TotalPages ?? 1;
             page++;
@@ -178,6 +212,57 @@ public sealed class UnimusApi : IUnimusApi, IDisposable
         while (page < totalPages);
 
         return devices;
+    }
+
+    public async Task<IReadOnlyList<UnimusLatestBackup>> ListLatestBackupsAsync(CancellationToken cancellationToken = default)
+    {
+        var rows = await ReadPagesAsync<UnimusLatestBackup>("devices/backups/latest?", cancellationToken).ConfigureAwait(false);
+
+        // A device added or removed part-way moves the rest between pages, so one can come twice.
+        return rows.DistinctBy(r => r.DeviceId).ToList();
+    }
+
+    public async Task<IReadOnlyList<UnimusChangedDevice>> ListChangedDevicesAsync(DateTime sinceUtc, DateTime untilUtc, CancellationToken cancellationToken = default)
+    {
+        var since = new DateTimeOffset(DateTime.SpecifyKind(sinceUtc, DateTimeKind.Utc)).ToUnixTimeSeconds();
+        var until = new DateTimeOffset(DateTime.SpecifyKind(untilUtc, DateTimeKind.Utc)).ToUnixTimeSeconds();
+        var rows = await ReadPagesAsync<UnimusChangedDevice>($"devices/findByChangedBackup?since={since}&until={until}&", cancellationToken).ConfigureAwait(false);
+        return rows.DistinctBy(r => r.Id).ToList();
+    }
+
+    /// <summary>Every page of a list whose rows can carry configurations: read with them left out, and never quoted in an error.</summary>
+    private async Task<List<T>> ReadPagesAsync<T>(string pathAndQuery, CancellationToken cancellationToken)
+    {
+        // The most Unimus documents for a page.
+        const int pageSize = 50;
+        var rows = new List<T>();
+        var page = 0;
+        int totalPages;
+        do
+        {
+            using var response = await SendAsync(HttpMethod.Get, $"{pathAndQuery}page={page}&size={pageSize}", cancellationToken).ConfigureAwait(false);
+            await EnsureSuccessAsync(response, cancellationToken, quoteBody: false).ConfigureAwait(false);
+            var envelope = await ReadAsync<UnimusPagedEnvelope<T>>(response, WithoutContent, cancellationToken).ConfigureAwait(false);
+            rows.AddRange(envelope?.Data ?? []);
+            totalPages = envelope?.Paginator?.TotalPages ?? 1;
+            page++;
+        }
+        while (page < totalPages);
+
+        return rows;
+    }
+
+    /// <summary>An answer that isn't Unimus's JSON - a proxy's page, say - as this client's own error.</summary>
+    private static async Task<T?> ReadAsync<T>(HttpResponseMessage response, JsonSerializerOptions options, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await response.Content.ReadFromJsonAsync<T>(options, cancellationToken).ConfigureAwait(false);
+        }
+        catch (JsonException)
+        {
+            throw new UnimusApiException("Unimus sent an answer that couldn't be read.");
+        }
     }
 
     public async Task<UnimusBackup?> GetLatestBackupAsync(int unimusDeviceId, CancellationToken cancellationToken = default)
@@ -189,18 +274,18 @@ public sealed class UnimusApi : IUnimusApi, IDisposable
             return null;
         }
 
-        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+        await EnsureSuccessAsync(response, cancellationToken, quoteBody: false).ConfigureAwait(false);
 
-        var envelope = await response.Content.ReadFromJsonAsync<UnimusEnvelope<UnimusBackup>>(JsonOptions, cancellationToken).ConfigureAwait(false);
+        var envelope = await ReadAsync<UnimusEnvelope<UnimusBackup>>(response, JsonOptions, cancellationToken).ConfigureAwait(false);
         return envelope?.Data;
     }
 
     public async Task<UnimusBackupPage> GetBackupsAsync(int unimusDeviceId, int page = 0, int size = 50, CancellationToken cancellationToken = default)
     {
         using var response = await SendAsync(HttpMethod.Get, $"devices/{unimusDeviceId}/backups?page={page}&size={size}", cancellationToken).ConfigureAwait(false);
-        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+        await EnsureSuccessAsync(response, cancellationToken, quoteBody: false).ConfigureAwait(false);
 
-        var envelope = await response.Content.ReadFromJsonAsync<UnimusPagedEnvelope<UnimusBackup>>(JsonOptions, cancellationToken).ConfigureAwait(false);
+        var envelope = await ReadAsync<UnimusPagedEnvelope<UnimusBackup>>(response, JsonOptions, cancellationToken).ConfigureAwait(false);
 
         return new UnimusBackupPage
         {
@@ -220,9 +305,9 @@ public sealed class UnimusApi : IUnimusApi, IDisposable
     public async Task<UnimusBackupDiff?> GetDiffAsync(int origBackupId, int revBackupId, CancellationToken cancellationToken = default)
     {
         using var response = await SendAsync(HttpMethod.Get, $"backups/diff?origId={origBackupId}&revId={revBackupId}", cancellationToken).ConfigureAwait(false);
-        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+        await EnsureSuccessAsync(response, cancellationToken, quoteBody: false).ConfigureAwait(false);
 
-        var envelope = await response.Content.ReadFromJsonAsync<UnimusEnvelope<UnimusBackupDiff>>(JsonOptions, cancellationToken).ConfigureAwait(false);
+        var envelope = await ReadAsync<UnimusEnvelope<UnimusBackupDiff>>(response, JsonOptions, cancellationToken).ConfigureAwait(false);
         return envelope?.Data;
     }
 
@@ -233,6 +318,41 @@ public sealed class UnimusApi : IUnimusApi, IDisposable
 
         var envelope = await response.Content.ReadFromJsonAsync<UnimusEnvelope<UnimusBackupJobResult>>(JsonOptions, cancellationToken).ConfigureAwait(false);
         return envelope?.Data ?? new UnimusBackupJobResult();
+    }
+
+    public async Task<UnimusBackupJobResult> TriggerBackupsAsync(IReadOnlyCollection<int> unimusDeviceIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(unimusDeviceIds);
+        if (unimusDeviceIds.Count == 0 || unimusDeviceIds.Any(id => id <= 0))
+        {
+            throw new ArgumentException("Name the devices to back up: without an id, Unimus backs up every device it has.", nameof(unimusDeviceIds));
+        }
+
+        using var response = await SendAsync(HttpMethod.Patch, $"jobs/backup?id={string.Join(',', unimusDeviceIds.Distinct())}", cancellationToken).ConfigureAwait(false);
+
+        // Unimus answers 403 with a 404 inside when it doesn't have one of the devices, which isn't the token's fault.
+        if (response.StatusCode == HttpStatusCode.Forbidden && await IsNotFoundInsideAsync(response, cancellationToken).ConfigureAwait(false))
+        {
+            throw new UnimusApiException("Unimus no longer has one of these devices, so it started none of their backups. Refresh and try again.", HttpStatusCode.NotFound);
+        }
+
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+        var envelope = await ReadAsync<UnimusEnvelope<UnimusBackupJobResult>>(response, JsonOptions, cancellationToken).ConfigureAwait(false);
+        return envelope?.Data ?? throw new UnimusApiException("Unimus didn't say which backups it started.");
+    }
+
+    private static async Task<bool> IsNotFoundInsideAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
+            return body.RootElement.ValueKind == JsonValueKind.Object
+                && body.RootElement.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.Number && code.GetInt32() == 404;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     public async Task TestConnectionAsync(CancellationToken cancellationToken = default)
@@ -286,7 +406,7 @@ public sealed class UnimusApi : IUnimusApi, IDisposable
         }
     }
 
-    private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken, bool quoteBody = true)
     {
         if (response.IsSuccessStatusCode)
         {
@@ -296,6 +416,12 @@ public sealed class UnimusApi : IUnimusApi, IDisposable
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
             throw new UnimusApiException("Unimus rejected the API token.", response.StatusCode);
+        }
+
+        // The requests that carry configurations don't quote the answer: messages end up in logs.
+        if (!quoteBody)
+        {
+            throw new UnimusApiException("Unimus couldn't answer the request.", response.StatusCode);
         }
 
         string? body = null;

@@ -18,6 +18,13 @@ public interface IUnimusApi
     /// <summary>True once <see cref="Configure"/> has been called and not since undone by <see cref="Clear"/> - i.e. the integration is set up, not that it has been verified reachable.</summary>
     bool IsConfigured { get; }
 
+    /// <summary>Raised after <see cref="Configure"/> or <see cref="Clear"/>, on the calling thread, so what's shown only with Unimus set up can appear or go.</summary>
+    event EventHandler? ConfigurationChanged
+    {
+        add { }
+        remove { }
+    }
+
     /// <summary>Points this client at a Unimus instance, replacing any previous configuration.</summary>
     void Configure(UnimusConnection connection);
 
@@ -47,6 +54,20 @@ public interface IUnimusApi
     /// </summary>
     Task<IReadOnlyList<UnimusDevice>> ListAllDevicesAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// GET devices/backups/latest for every device, page by page, without the
+    /// configurations. A device Unimus has never backed up isn't in it.
+    /// </summary>
+    Task<IReadOnlyList<UnimusLatestBackup>> ListLatestBackupsAsync(CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("This Unimus client can't read every device's latest backup.");
+
+    /// <summary>
+    /// GET devices/findByChangedBackup?since&amp;until, page by page. Unimus
+    /// also returns versions that ended in the range: see <see cref="UnimusChangedDevice"/>.
+    /// </summary>
+    Task<IReadOnlyList<UnimusChangedDevice>> ListChangedDevicesAsync(DateTime sinceUtc, DateTime untilUtc, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("This Unimus client can't read which configurations changed.");
+
     /// <summary>GET devices/{id}/backups/latest, with content included.</summary>
     Task<UnimusBackup?> GetLatestBackupAsync(int unimusDeviceId, CancellationToken cancellationToken = default);
 
@@ -62,11 +83,20 @@ public interface IUnimusApi
     /// </summary>
     Task<string?> GetBackupContentAsync(int unimusDeviceId, int backupId, int page = 0, int size = 50, CancellationToken cancellationToken = default);
 
-    /// <summary>GET backups/diff?origId&amp;revId.</summary>
+    /// <summary>GET backups/diff?origId&amp;revId. The two can be different devices' backups.</summary>
     Task<UnimusBackupDiff?> GetDiffAsync(int origBackupId, int revBackupId, CancellationToken cancellationToken = default);
 
     /// <summary>PATCH jobs/backup?id={id} - queues an on-demand backup for one device.</summary>
     Task<UnimusBackupJobResult> TriggerBackupAsync(int unimusDeviceId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// PATCH jobs/backup?id={ids} - queues a backup for each device, in one
+    /// request. An empty list is refused before anything is sent, because
+    /// Unimus takes a missing id to mean every device it has.
+    /// </summary>
+    /// <exception cref="ArgumentException">There are no ids, or one can't be a device's.</exception>
+    Task<UnimusBackupJobResult> TriggerBackupsAsync(IReadOnlyCollection<int> unimusDeviceIds, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("This Unimus client can't start several backups.");
 
     /// <summary>
     /// Verifies the configured URL/token actually work, for Settings' "Test

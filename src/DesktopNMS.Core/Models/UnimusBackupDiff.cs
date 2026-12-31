@@ -47,6 +47,13 @@ public sealed class UnimusDiffLine
 /// <summary>The unified diff between two backups - <c>GET backups/diff?origId=&amp;revId=</c>'s <c>data</c> object.</summary>
 public sealed class UnimusBackupDiff
 {
+    /// <summary>Whose backup the original is. Unimus compares backups of different devices too.</summary>
+    [JsonPropertyName("origDeviceInfo")]
+    public UnimusDevice? OriginalDevice { get; set; }
+
+    [JsonPropertyName("revDeviceInfo")]
+    public UnimusDevice? RevisedDevice { get; set; }
+
     [JsonPropertyName("lineGroups")]
     public List<UnimusDiffLineGroup> LineGroups { get; set; } = new();
 }
