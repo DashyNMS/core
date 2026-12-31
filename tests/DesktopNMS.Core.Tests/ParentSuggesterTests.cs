@@ -117,6 +117,35 @@ public class ParentSuggesterTests
     }
 
     [Fact]
+    public void A_loop_through_a_disabled_device_is_avoided_too()
+    {
+        var root = Device(1);
+        root.ParentIds = [3];
+        var disabled = Device(3);
+        disabled.Disabled = true;
+        disabled.ParentIds = [2];
+
+        var result = Suggest([root, Device(2), disabled], [Link(1, 2)], 1);
+
+        Assert.Empty(result.Suggestions);
+        Assert.Equal([2], result.Unmatched);
+    }
+
+    [Fact]
+    public void A_device_that_has_a_parent_is_never_unmatched()
+    {
+        var root = Device(1);
+        root.ParentIds = [2];
+        var child = Device(2);
+        child.ParentIds = [5];
+
+        var result = Suggest([root, child, Device(5)], [Link(1, 2)], 1);
+
+        Assert.Empty(result.Suggestions);
+        Assert.Equal([5], result.Unmatched);
+    }
+
+    [Fact]
     public void A_device_whose_parents_werent_reported_gets_no_suggestion()
     {
         var unknown = Device(2);

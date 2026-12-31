@@ -125,8 +125,9 @@ public static class ParentSuggester
         ArgumentNullException.ThrowIfNull(links);
         ArgumentNullException.ThrowIfNull(rootIds);
 
+        var all = devices.ToList();
         var byId = new Dictionary<int, Device>();
-        foreach (var device in devices.Where(d => !d.Disabled))
+        foreach (var device in all.Where(d => !d.Disabled))
         {
             byId[device.DeviceId] = device;
         }
@@ -149,6 +150,7 @@ public static class ParentSuggester
 
         // What hangs off each device: set already, or suggested so far. Neither
         // may end up above the device, or applying the lot would make a loop.
+        // Disabled devices count here: a loop can run through one.
         var children = new Dictionary<int, HashSet<int>>();
         void Attach(int child, int parent)
         {
@@ -160,7 +162,7 @@ public static class ParentSuggester
             known.Add(child);
         }
 
-        foreach (var device in byId.Values)
+        foreach (var device in all)
         {
             foreach (var parent in device.ParentIds ?? [])
             {
@@ -200,7 +202,11 @@ public static class ParentSuggester
 
             if (ranked.Count == 0)
             {
-                unmatched.Add(device.DeviceId);
+                if (current.Count == 0)
+                {
+                    unmatched.Add(device.DeviceId);
+                }
+
                 continue;
             }
 

@@ -114,6 +114,22 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.False(store.Current.IntelligenceSingleChatMode);
         Assert.Equal(DiagnosticsSharingPreference.Undecided, store.Current.DiagnosticsSharing);
         Assert.Equal(AppSettings.PortsLayoutTable, store.Current.PortsLayout);
+        Assert.False(store.Current.DependencyMapCards);
+    }
+
+    [Fact]
+    public void The_dependencies_map_choices_survive_a_save()
+    {
+        var store = new SettingsStore(NullLogger<SettingsStore>.Instance, SettingsFile);
+        var changed = store.Current.Clone();
+        changed.DefaultMap = AppSettings.DefaultMapDependencies;
+        changed.DependencyMapCards = true;
+        store.Replace(changed);
+
+        var reopened = new SettingsStore(NullLogger<SettingsStore>.Instance, SettingsFile);
+
+        Assert.Equal(AppSettings.DefaultMapDependencies, reopened.Current.DefaultMap);
+        Assert.True(reopened.Current.DependencyMapCards);
     }
 
     [Fact]

@@ -521,8 +521,8 @@ public sealed class AppSettings
     public string? Language { get; set; }
 
     /// <summary>
-    /// Which map the Maps tab opens on: "Network", "Geographical", or (once
-    /// custom maps exist) "custom:{id}". A string rather than an enum so a
+    /// Which map the Maps tab opens on: "Network", "Geographical",
+    /// "Dependencies", or (once custom maps exist) "custom:{id}". A string rather than an enum so a
     /// specific custom map can be named - see <see cref="DefaultMapNetwork"/>.
     /// </summary>
     public string DefaultMap { get; set; } = DefaultMapNetwork;
@@ -540,8 +540,13 @@ public sealed class AppSettings
 
     public const string DefaultMapGeographical = "Geographical";
 
+    public const string DefaultMapDependencies = "Dependencies";
+
     /// <summary>Followed by a custom map's id - see Core.CustomMaps.</summary>
     public const string DefaultMapCustomPrefix = "custom:";
+
+    /// <summary>Draw the Dependencies map's devices as cards rather than dots: the last one picked on the map itself (desktop#308).</summary>
+    public bool DependencyMapCards { get; set; }
 
     /// <summary>
     /// The Geographical map's tile server - null for OpenStreetMap's standard
@@ -643,6 +648,7 @@ public sealed class AppSettings
         Language = Language,
         DefaultMap = DefaultMap,
         DefaultLog = DefaultLog,
+        DependencyMapCards = DependencyMapCards,
         MapTileUrl = MapTileUrl,
         Window = Window?.Clone(),
         WindowPlacements = WindowPlacements.ToDictionary(kv => kv.Key, kv => kv.Value.Clone()),
