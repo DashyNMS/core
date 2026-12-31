@@ -77,8 +77,17 @@ public static class UnimusDiffBuilder
     {
         var rows = new List<UnimusDiffRow>();
 
-        foreach (var group in diff.LineGroups)
+        foreach (var padded in diff.LineGroups)
         {
+            // Unimus evens up a changed block with placeholders, numbered -1 with no text, which
+            // are in neither configuration (confirmed live: thousands between unlike devices).
+            var group = new UnimusDiffLineGroup
+            {
+                Type = padded.Type,
+                OriginalLines = padded.OriginalLines.Where(l => l.Text is not null).ToList(),
+                RevisedLines = padded.RevisedLines.Where(l => l.Text is not null).ToList(),
+            };
+
             if (group.IsCommon)
             {
                 // Confirmed live: a COMMON group carries the same lines on
@@ -109,9 +118,11 @@ public static class UnimusDiffBuilder
         return rows;
     }
 
-    public static UnimusDiffResult Build(UnimusBackupDiff diff, UnimusDiffOptions options)
+    public static UnimusDiffResult Build(UnimusBackupDiff diff, UnimusDiffOptions options) => Build(Flatten(diff), options);
+
+    internal static UnimusDiffResult Build(IReadOnlyList<UnimusDiffRow> rowsOfAll, UnimusDiffOptions options)
     {
-        var all = Flatten(diff);
+        var all = rowsOfAll.ToList();
 
         if (options.IgnoreEmptyLines)
         {

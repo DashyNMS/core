@@ -320,6 +320,11 @@ internal sealed partial class DemoFleet
     public DemoResponse Handle(string method, string target, string body)
     {
         var (path, query) = Split(target);
+        if (path.StartsWith("/" + Api.UnimusConnection.ApiPathSegment + "/", StringComparison.Ordinal))
+        {
+            return UnimusRoute(method, path["/api/v2/".Length..], query);
+        }
+
         if (!path.StartsWith("/api/v0/", StringComparison.Ordinal))
         {
             return Fail(404, "Not found");

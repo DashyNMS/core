@@ -52,9 +52,10 @@ public static class UnimusExport
     /// </summary>
     /// <param name="originalHeader">What follows "--- ", conventionally a file name, a tab, then a timestamp - see <see cref="FileHeader"/>.</param>
     public static string ToUnifiedDiff(UnimusBackupDiff diff, string originalHeader, string revisedHeader, int context = 3)
-    {
-        var rows = UnimusDiffBuilder.Flatten(diff);
+        => ToUnifiedDiff(UnimusDiffBuilder.Flatten(diff), originalHeader, revisedHeader, context);
 
+    internal static string ToUnifiedDiff(List<UnimusDiffRow> rows, string originalHeader, string revisedHeader, int context = 3)
+    {
         // Line numbers counted here rather than taken from Unimus's own:
         // a patch's hunk headers must agree exactly with its lines, so
         // they're derived from the same rows being written out.

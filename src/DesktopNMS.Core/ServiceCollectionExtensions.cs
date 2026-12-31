@@ -35,6 +35,7 @@ public static class ServiceCollectionExtensions
         // LibreNMS sign-in - see UnimusApi's own remarks.
         services.AddSingleton<UnimusApi>();
         services.AddSingleton<IUnimusApi>(sp => sp.GetRequiredService<UnimusApi>());
+        services.AddSingleton<Backups.IConfigBackupSource, Backups.UnimusBackupSource>();
 
         // Graylog (issue #114): the same independent, Settings-driven lifetime
         // as Unimus - see GraylogApi's own remarks.

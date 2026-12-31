@@ -30,6 +30,13 @@ public sealed class UnimusConnection
 
     public int TimeoutSeconds { get; }
 
+    /// <summary>Answers its requests in place of the network, for a demo - see <see cref="LibreNmsConnection.Handler"/>.</summary>
+    public Func<HttpMessageHandler>? Handler { get; private init; }
+
+    /// <summary>This connection, answered by <paramref name="create"/>'s handler.</summary>
+    public UnimusConnection WithHandler(Func<HttpMessageHandler>? create)
+        => new(WebRoot, ApiToken, AllowUntrustedCertificate, TimeoutSeconds, TrustedCertificates) { Handler = create };
+
     /// <summary>Same forgiving parse as <see cref="LibreNmsConnection.TryParseWebRoot"/> - adds a scheme if missing, strips a trailing "/api/v2" if the API URL was pasted, guarantees a trailing slash.</summary>
     public static bool TryParseWebRoot(string? input, out Uri? webRoot, out string? error)
     {
