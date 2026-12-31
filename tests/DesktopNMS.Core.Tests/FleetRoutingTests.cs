@@ -132,6 +132,16 @@ public class FleetRoutingTests
     }
 
     [Fact]
+    public void A_device_with_no_status_isnt_taken_to_be_down()
+    {
+        var unknown = new Device();
+
+        Assert.Equal(RoutingCondition.Down, RoutingFleet.Evaluate(new BgpSession { State = "idle", AdminStatus = "start" }, unknown));
+        Assert.Equal(RoutingCondition.Attention, RoutingFleet.Evaluate(new OspfNeighbour { State = "init" }, unknown));
+        Assert.Equal(RoutingCondition.Down, RoutingFleet.Evaluate(new Ospfv3Neighbour { State = "down" }, unknown));
+    }
+
+    [Fact]
     public void Problems_come_first_and_leave_out_what_isnt_routings_fault()
     {
         Assert.Equal(
@@ -157,6 +167,7 @@ public class FleetRoutingTests
         Assert.Superset(new HashSet<RoutingCondition> { RoutingCondition.Down, RoutingCondition.Attention, RoutingCondition.DeviceDown, RoutingCondition.Healthy, RoutingCondition.ShutDown }, conditions);
         Assert.Contains(ospf, n => RoutingFleet.Evaluate(n, devices[n.DeviceId]) == RoutingCondition.Attention);
         Assert.All(ospf, n => Assert.Equal(n.DeviceId, ports[n.PortId!.Value].DeviceId));
+        Assert.NotEmpty(ospfv3);
         Assert.All(ospfv3, n => Assert.StartsWith("fe80::", RoutingText.Address(n.Address)));
 
         // Every VRF has the interfaces its ports say, and the sessions in one name it.
@@ -179,7 +190,10 @@ public class FleetRoutingTests
 
         var v6 = Assert.Single(await client.Routing.ListAllBgpSessionsAsync(new BgpSessionFilter { Family = BgpAddressFamily.IPv6 }));
         Assert.Equal(v6.Id, Assert.Single(await client.Routing.ListAllBgpSessionsAsync(new BgpSessionFilter { PeerAddress = v6.PeerAddressText })).Id);
-        Assert.All(await client.Routing.ListAllBgpSessionsAsync(new BgpSessionFilter { State = "established" }), s => Assert.True(s.IsEstablished));
+        Assert.Equal(
+            all.Where(s => s.IsEstablished).Select(s => s.Id),
+            (await client.Routing.ListAllBgpSessionsAsync(new BgpSessionFilter { State = "established" })).Select(s => s.Id));
+        Assert.Contains(all, s => s.IsEstablished);
     }
 
     private static LibreNmsClient Demo(LibreNmsTransport transport)

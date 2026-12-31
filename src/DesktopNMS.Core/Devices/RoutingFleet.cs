@@ -76,11 +76,11 @@ public static class RoutingFleet
     private static bool StartedRecently(BgpSession session)
         => session.EstablishedSeconds > 0 && session.EstablishedSeconds < RecentStart.TotalSeconds;
 
-    /// <summary>What the device says about anything on it, or null to go by the state itself.</summary>
+    /// <summary>What the device says about anything on it, or null to go by the state itself, as when LibreNMS left out whether the device is up.</summary>
     private static RoutingCondition? Unread(Device? device, bool isShutDown = false)
         => device is { Disabled: true } ? RoutingCondition.NotMonitored
             : isShutDown ? RoutingCondition.ShutDown
-            : device is { Status: false } ? RoutingCondition.DeviceDown
+            : device is { ReportedStatus: false } ? RoutingCondition.DeviceDown
             : null;
 
     /// <summary>Two-way is where two routers that are neither DR nor BDR on a shared segment stay, so it's as good as full.</summary>
