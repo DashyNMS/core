@@ -161,17 +161,25 @@ internal sealed partial class DemoFleet
     private static DemoResponse Invalid(string field, string message)
         => new(JsonSerializer.Serialize(new { status = "error", message = new Dictionary<string, string[]> { [field] = [message] } }, Json), Status: 422);
 
+    /// <summary>LibreNMS joins a device to its ports, so one port has to meet the whole tree, and a device without any counts as one with nothing set.</summary>
     private bool Matches(AlertConditionNode node, ExampleDevice device)
     {
         var columns = JsonSerializer.SerializeToElement(DeviceJson(device));
-        var ports = new Lazy<List<JsonElement>>(() => _ports.Where(p => p.DeviceId == device.Id).Select(p => JsonSerializer.SerializeToElement(PortJson(p))).ToList());
-        return Test(node);
+        return UsesPorts(node)
+            ? _ports.Where(p => p.DeviceId == device.Id)
+                .Select(p => JsonSerializer.SerializeToElement(PortJson(p)))
+                .DefaultIfEmpty(JsonSerializer.SerializeToElement(new { }))
+                .Any(p => Test(node, p))
+            : Test(node, default);
 
-        bool Test(AlertConditionNode n)
+        static bool UsesPorts(AlertConditionNode n)
+            => n.IsGroup ? n.Rules!.Any(UsesPorts) : n.Field!.StartsWith("ports.", StringComparison.Ordinal);
+
+        bool Test(AlertConditionNode n, JsonElement port)
         {
             if (n.IsGroup)
             {
-                return n.Condition?.ToUpperInvariant() == "OR" ? n.Rules!.Any(Test) : n.Rules!.All(Test);
+                return n.Condition?.ToUpperInvariant() == "OR" ? n.Rules!.Any(r => Test(r, port)) : n.Rules!.All(r => Test(r, port));
             }
 
             var dot = n.Field!.IndexOf('.');
@@ -179,7 +187,7 @@ internal sealed partial class DemoFleet
             return (dot < 0 ? string.Empty : n.Field[..dot]) switch
             {
                 "devices" => Compare(n, columns, column),
-                "ports" => ports.Value.Any(p => Compare(n, p, column)),
+                "ports" => Compare(n, port, column),
                 "locations" when column == "location" => Compare(n, columns, column),
 
                 // The example network has nothing behind the other tables to test.

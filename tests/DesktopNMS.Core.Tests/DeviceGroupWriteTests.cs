@@ -224,6 +224,25 @@ public class DeviceGroupWriteTests
         Assert.Empty(await api.ListAsync());
     }
 
+    [Fact]
+    public async Task The_example_network_wants_one_port_to_meet_every_port_condition()
+    {
+        using var transport = new LibreNmsTransport(NullLogger<LibreNmsTransport>.Instance);
+        using var client = new LibreNmsClient(transport, NullLogger<LibreNmsClient>.Instance);
+        client.Connect(new DemoResponder().Connection());
+        var ports = (await client.Ports.ListAllNamesAsync()).GroupBy(p => p.DeviceId).First(g => g.Count() > 1);
+        var (one, other) = (ports.ElementAt(0).IfName!, ports.ElementAt(1).IfName!);
+
+        async Task<IReadOnlyList<int>> Members(string name, string condition)
+        {
+            var rules = new AlertConditionNode { Condition = condition, Rules = [Leaf("ports.ifName", "equal", one), Leaf("ports.ifName", "equal", other)] };
+            return await client.DeviceGroups.GetMemberDeviceIdsAsync((await client.DeviceGroups.CreateDynamicAsync(name, null, rules))!.Value);
+        }
+
+        Assert.Empty(await Members("Both", "AND"));
+        Assert.Contains(ports.Key, await Members("Either", "OR"));
+    }
+
     private static readonly AlertConditionNode Ios = Group(Leaf("devices.os", "equal", "ios"));
 
     private static DeviceGroup Dynamic => new() { Id = 16, Name = "Switches", Type = "dynamic" };
