@@ -1,0 +1,1 @@
+{ "status": "ok", "devices": [ { "device_id": 42, "hostname": "switch1.example.net", "display": "switch1.example.net", "os": "generic", "port_association_mode": null } ], "message": "Device switch1.example.net (42) has been added successfully", "count": 1 }
