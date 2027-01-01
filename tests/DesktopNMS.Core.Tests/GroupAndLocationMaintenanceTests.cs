@@ -1,9 +1,11 @@
 using System.Net;
-using System.Text.Json;
+using System.Reflection;
 using DesktopNMS.Core.Alerting;
 using DesktopNMS.Core.Api;
+using DesktopNMS.Core.Configuration;
 using DesktopNMS.Core.Demo;
 using DesktopNMS.Core.Models;
+using DesktopNMS.Core.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -141,6 +143,46 @@ public class GroupAndLocationMaintenanceTests
         Assert.Equal((HttpStatusCode.NotFound, "Location 99 does not exist"), (gone.StatusCode, gone.ServerMessage));
         Assert.Equal((HttpStatusCode.BadRequest, "Duration not provided"), (blank.StatusCode, blank.ServerMessage));
         Assert.Equal(HttpStatusCode.BadRequest, malformed.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_window_just_scheduled_shows_without_waiting_for_the_next_scan()
+    {
+        using var demo = new Demo();
+        var settings = new AppSettings { PollIntervalSeconds = 3600 };
+        var session = Proxy<IConnectionState>(_ => true);
+        var store = Proxy<ISettingsStore>(name => name == "get_Current" ? settings : null);
+        var cache = new DeviceCache(demo.Client, session, NullLogger<DeviceCache>.Instance);
+        using var alerts = new AlertMonitor(demo.Client, session, store, Proxy<INotificationStateStore>(_ => null), cache, NullLogger<AlertMonitor>.Instance);
+        using var monitor = new DeviceMonitor(demo.Client, session, store, cache, alerts, Proxy<IAppActivity>(name => name == "get_IsInBackground" ? false : null), NullLogger<DeviceMonitor>.Instance);
+        var polls = System.Threading.Channels.Channel.CreateUnbounded<DevicePollResult>();
+        monitor.Polled += (_, result) => polls.Writer.TryWrite(result);
+        async Task<IReadOnlySet<int>> Next() => (await polls.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10))).DeviceIdsUnderMaintenance;
+
+        monitor.Start();
+        Assert.Empty(await Next());
+        await demo.Client.Devices.ScheduleMaintenanceAsync(3, Hour);
+
+        // An ordinary refresh reuses the scan from a moment ago.
+        monitor.RequestRefresh();
+        Assert.Empty(await Next());
+
+        monitor.RequestMaintenanceRefresh();
+        Assert.Equal([3], await Next());
+    }
+
+    private static T Proxy<T>(Func<string, object?> answer) where T : class
+    {
+        var proxy = DispatchProxy.Create<T, Stub>();
+        ((Stub)(object)proxy).Answer = answer;
+        return proxy;
+    }
+
+    public class Stub : DispatchProxy
+    {
+        public Func<string, object?> Answer = null!;
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args) => Answer(method!.Name);
     }
 
     /// <summary>An example network with a clock the test moves.</summary>
