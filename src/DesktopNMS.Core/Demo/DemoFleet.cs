@@ -61,6 +61,7 @@ internal sealed partial class DemoFleet
         AddScaledDevices();
         AddScaledActivity();
         AddParents();
+        AddGroups();
     }
 
     /// <summary>The device the screenshots open Device Details on.</summary>
@@ -334,12 +335,17 @@ internal sealed partial class DemoFleet
         var parts = path["/api/v0/".Length..].Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries)
             .Select(Uri.UnescapeDataString).ToArray();
 
-        // Writes: accepted and forgotten, but for a device's parents (see DemoFleet.Parents).
+        // Writes: accepted and forgotten, but for a device's parents and device groups (see DemoFleet.Parents and DemoFleet.Groups).
         if (method != "GET")
         {
             if (parts.Length == 3 && parts[0] == "devices" && parts[2] == "parents")
             {
                 return WriteParents(method, parts[1], body);
+            }
+
+            if (parts[0] == "devicegroups" && WriteGroup(method, parts, body) is { } group)
+            {
+                return group;
             }
 
             return Ok(new Dictionary<string, object?> { ["message"] = "ok" });
@@ -423,21 +429,10 @@ internal sealed partial class DemoFleet
                 });
 
             case "devicegroups" when parts.Length == 1:
-                return Collection("groups", new[]
-                {
-                    new { id = 1, name = "Core network", desc = "Core and distribution switches", type = "static", rules = (string?)null },
-                    new { id = 2, name = "DC1 power", desc = "UPS and PDUs in DC1", type = "static", rules = (string?)null },
-                    new { id = 3, name = "Wireless", desc = "Controllers and access points", type = "dynamic", rules = (string?)"{\"condition\":\"AND\",\"rules\":[{\"id\":\"devices.type\",\"field\":\"devices.type\",\"type\":\"string\",\"operator\":\"equal\",\"value\":\"wireless\"}],\"valid\":true}" },
-                });
+                return GroupList(_ => true);
 
             case "devicegroups":
-                var members = parts[1] switch
-                {
-                    "1" => new[] { "core-sw-01", "core-sw-02", "dist-sw-01", "dist-sw-02", "dc2-core-01", "dc2-core-02" },
-                    "2" => new[] { "dc-ups-1", "dc-pdu-2" },
-                    _ => new[] { "wlc-01", "ap-lobby-3", "ap-floor2-1" },
-                };
-                return Collection("devices", members.Select(n => new { device_id = Device(n).Id }));
+                return GroupMembers(parts[1]);
 
             case "resources" when parts.Length >= 2:
                 return parts[1] switch

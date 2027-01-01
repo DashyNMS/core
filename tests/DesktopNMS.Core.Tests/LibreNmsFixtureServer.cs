@@ -21,6 +21,9 @@ internal sealed class LibreNmsFixtureServer : ILibreNmsTransport
 
     public List<string> Requests { get; } = new();
 
+    /// <summary>What each write sent, as the transport writes it; "" for none.</summary>
+    public List<string> Bodies { get; } = new();
+
     /// <summary>Answers requests starting with <paramref name="prefix"/> from <paramref name="file"/>; the first match wins.</summary>
     public LibreNmsFixtureServer Serve(string prefix, string file, HttpStatusCode status = HttpStatusCode.OK)
     {
@@ -53,6 +56,7 @@ internal sealed class LibreNmsFixtureServer : ILibreNmsTransport
     public Task<JsonDocument> SendAsync(HttpMethod method, string relativeUrl, object? body = null, CancellationToken cancellationToken = default)
     {
         Requests.Add($"{method} {relativeUrl}");
+        Bodies.Add(body is null ? string.Empty : JsonSerializer.Serialize(body, LibreNmsJson.Options));
         return Task.FromResult(Answer(relativeUrl));
     }
 

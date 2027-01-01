@@ -178,7 +178,7 @@ public class ApiPermissionsTests
     }
 
     /// <summary>A loopback LibreNMS that answers every request the same way - Laravel's 403 by default.</summary>
-    private sealed class RefusingLibreNms : IDisposable
+    internal sealed class RefusingLibreNms : IDisposable
     {
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
         private readonly string _statusLine;
