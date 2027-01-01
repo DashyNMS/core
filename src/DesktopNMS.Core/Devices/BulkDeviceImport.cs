@@ -43,6 +43,7 @@ public static class BulkDeviceImport
     public const string CryptoAlgo = "cryptoalgo";
     public const string Port = "port";
     public const string Transport = "transport";
+    public const string PortAssociationMode = "port_association_mode";
     public const string PollerGroup = "poller_group";
     public const string ForceAdd = "force_add";
     public const string PingFallback = "ping_fallback";
@@ -58,7 +59,7 @@ public static class BulkDeviceImport
     public static IReadOnlyList<string> Columns { get; } = new[]
     {
         Hostname, SnmpVersion, Community, AuthLevel, AuthName, AuthPass, AuthAlgo, CryptoPass, CryptoAlgo,
-        Port, Transport, PollerGroup, Location, DisplayTemplate, OverwriteIp, ForceAdd, PingFallback,
+        Port, Transport, PortAssociationMode, PollerGroup, Location, DisplayTemplate, OverwriteIp, ForceAdd, PingFallback,
         SnmpDisable, Os, SysName, Hardware,
     };
 
@@ -250,6 +251,7 @@ public static class BulkDeviceImport
         var pingFallback = GetBool(PingFallback) is { } fallback ? (fallback ? true : null) : shared.PingFallback;
         var port = GetInt(Port) ?? (shared.SnmpDisabled == true ? null : shared.Port);
         var transport = Get(Transport)?.ToLowerInvariant() ?? (shared.SnmpDisabled == true ? null : shared.Transport);
+        var portAssociationMode = PortAssociationModes.Parse(Get(PortAssociationMode)) ?? (shared.SnmpDisabled == true ? null : shared.PortAssociationMode);
 
         if (IsV3(version))
         {
@@ -265,6 +267,7 @@ public static class BulkDeviceImport
                 CryptoAlgo = Get(CryptoAlgo) ?? (sameFamily ? shared.CryptoAlgo : null) ?? "AES",
                 Port = port,
                 Transport = transport,
+                PortAssociationMode = portAssociationMode,
                 PollerGroup = pollerGroup,
                 ForceAdd = forceAdd,
                 PingFallback = pingFallback,
@@ -281,6 +284,7 @@ public static class BulkDeviceImport
             Community = Get(Community) ?? (sameFamily ? shared.Community : null),
             Port = port,
             Transport = transport,
+            PortAssociationMode = portAssociationMode,
             PollerGroup = pollerGroup,
             ForceAdd = forceAdd,
             PingFallback = pingFallback,
@@ -381,6 +385,7 @@ public static class BulkDeviceImport
                 SnmpVersion when value.ToLowerInvariant() is not ("v1" or "v2c" or "v3") => "snmpver must be v1, v2c or v3.",
                 AuthLevel when value is not ("noAuthNoPriv" or "authNoPriv" or "authPriv") => "authlevel must be noAuthNoPriv, authNoPriv or authPriv.",
                 Transport when value.ToLowerInvariant() is not ("udp" or "tcp" or "udp6" or "tcp6") => "transport must be udp, tcp, udp6 or tcp6.",
+                PortAssociationMode when PortAssociationModes.Parse(value) is null => $"port_association_mode must be {string.Join(", ", PortAssociationModes.All.SkipLast(1))} or {PortAssociationModes.All[^1]}.",
                 Port when !int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var port) || port < 1 || port > 65535 => "port must be a number from 1 to 65535.",
                 PollerGroup when !int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var group) || group < 0 => "poller_group must be a poller group's number.",
                 OverwriteIp when !IPAddress.TryParse(value, out _) => "overwrite_ip must be an IP address.",

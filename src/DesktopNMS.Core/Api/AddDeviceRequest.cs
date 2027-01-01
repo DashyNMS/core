@@ -80,6 +80,15 @@ public sealed class AddDeviceRequest
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Transport { get; init; }
 
+    /// <summary>
+    /// How LibreNMS keeps track of a port when its index changes: one of
+    /// <see cref="PortAssociationModes.All"/>. Leave it out for the server's
+    /// own default, and for ICMP-only, which has no ports.
+    /// </summary>
+    [JsonPropertyName("port_association_mode")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PortAssociationMode { get; init; }
+
     /// <summary>Which poller in a distributed-poller setup should own this device. Defaults to 0 (the main poller) when omitted.</summary>
     [JsonPropertyName("poller_group")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
