@@ -266,7 +266,6 @@ public sealed class DemoResponderTests : IDisposable
     }
 
     [Theory]
-    [InlineData("POST", "/api/v0/devices/1/maintenance")]
     [InlineData("PUT", "/api/v0/alerts/500")]
     [InlineData("DELETE", "/api/v0/devices/1")]
     public void Writes_are_accepted_and_change_nothing(string method, string path)

@@ -62,18 +62,21 @@ internal sealed partial class DemoFleet
             return Fail(404, "Device group not found");
         }
 
-        var members = group.Rules is { } rules ? _devices.Where(d => Matches(rules, d)).Select(d => d.Id).ToArray() : group.Devices;
+        var members = MembersOf(group);
         return members.Length > 0
             ? Collection("devices", members.Select(id => new { device_id = id }))
             : Fail(404, "No devices found in group " + idOrName);
     }
+
+    private int[] MembersOf(ExampleGroup group)
+        => group.Rules is { } rules ? _devices.Where(d => Matches(rules, d)).Select(d => d.Id).ToArray() : group.Devices;
 
     /// <summary>A name of digits is read as an id, as LibreNMS reads it.</summary>
     private ExampleGroup? FindGroup(string idOrName) => idOrName.All(char.IsAsciiDigit)
         ? _groups.FirstOrDefault(g => g.Id.ToString(CultureInfo.InvariantCulture) == idOrName)
         : _groups.FirstOrDefault(g => string.Equals(g.Name, idOrName, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>The writes LibreNMS has for groups, with its own answers; null for another (maintenance), which is accepted and forgotten.</summary>
+    /// <summary>The writes LibreNMS has for groups, with its own answers; null for another, which is accepted and forgotten.</summary>
     private DemoResponse? WriteGroup(string method, string[] parts, string body)
     {
         var members = parts.Length == 3 && parts[2] == "devices" && method is "POST" or "DELETE";

@@ -31,6 +31,7 @@ public class ApiPermissionsTests
     [InlineData("DELETE", "devicegroups/Core", ApiPermission.DeleteGroups)]
     [InlineData("POST", "locations/", ApiPermission.CreateLocations)]
     [InlineData("PATCH", "locations/4", ApiPermission.EditLocations)]
+    [InlineData("POST", "locations/4/maintenance", ApiPermission.EditLocations)]
     [InlineData("DELETE", "locations/4", ApiPermission.DeleteLocations)]
     public void Each_write_route_maps_to_its_LibreNMS_permission(string method, string url, ApiPermission expected)
         => Assert.Equal(expected, ApiPermissions.For(new HttpMethod(method), url));

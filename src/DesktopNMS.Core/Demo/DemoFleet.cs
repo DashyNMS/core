@@ -335,12 +335,17 @@ internal sealed partial class DemoFleet
         var parts = path["/api/v0/".Length..].Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries)
             .Select(Uri.UnescapeDataString).ToArray();
 
-        // Writes: accepted and forgotten, but for a device's parents and device groups (see DemoFleet.Parents and DemoFleet.Groups).
+        // Writes: accepted and forgotten, but for a device's parents, device groups and maintenance (see DemoFleet.Parents, DemoFleet.Groups and DemoFleet.Maintenance).
         if (method != "GET")
         {
             if (parts.Length == 3 && parts[0] == "devices" && parts[2] == "parents")
             {
                 return WriteParents(method, parts[1], body);
+            }
+
+            if (method == "POST" && parts.Length == 3 && parts[2] == "maintenance" && ScheduleMaintenance(parts[0], parts[1], body) is { } scheduled)
+            {
+                return scheduled;
             }
 
             if (parts[0] == "devicegroups" && WriteGroup(method, parts, body) is { } group)
@@ -558,7 +563,7 @@ internal sealed partial class DemoFleet
                 return Collection("groups", Array.Empty<object>());
 
             case "maintenance":
-                return Ok(new Dictionary<string, object?> { ["is_under_maintenance"] = false });
+                return Ok(new Dictionary<string, object?> { ["is_under_maintenance"] = IsUnderMaintenance(device) });
 
             case "wireless-sensors" when WirelessSensors(device).ToList() is { Count: > 0 } readings:
                 return Collection("wireless_sensors", readings);

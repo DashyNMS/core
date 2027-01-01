@@ -5,12 +5,14 @@ namespace DesktopNMS.Core.Models;
 /// <summary>
 /// POST body for /api/v0/devices/{id}/maintenance (see <see cref="Api.IDevicesApi.ScheduleMaintenanceAsync"/>),
 /// shaped against LibreNMS's <c>maintenance_device</c> handler rather than
-/// the docs.
+/// the docs. Scheduling for a device group or a location takes the same body
+/// (<see cref="Api.IDeviceGroupsApi.ScheduleMaintenanceAsync"/>,
+/// <see cref="Api.ILocationsApi.ScheduleMaintenanceAsync"/>).
 /// </summary>
 /// <remarks>
 /// <see cref="Duration"/> is the one field the handler actually requires -
 /// everything else has a server-side fallback: an absent <see cref="Title"/>
-/// becomes the device's own display name, an absent <see cref="Start"/>
+/// becomes the device's own display name (or the group's or location's name), an absent <see cref="Start"/>
 /// starts the window immediately (<c>Carbon::now()</c>), and an absent or
 /// invalid <see cref="Behavior"/> falls back to the server's configured
 /// default. All of that is timezone-naive on both ends, the same as every
