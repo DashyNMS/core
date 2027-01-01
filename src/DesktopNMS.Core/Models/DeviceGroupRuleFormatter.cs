@@ -8,8 +8,8 @@ namespace DesktopNMS.Core.Models;
 /// Renders a LibreNMS dynamic device group's <see cref="DeviceGroup.Rules"/>
 /// (a jQuery QueryBuilder JSON tree) as a compact, SQL-like condition string
 /// for display - e.g. "devices.sysName LIKE 'w-%' OR devices.display LIKE
-/// 'w-%'". Read-only/best-effort: this app has no editor for rules (see
-/// <see cref="DeviceGroup.IsEditableAsStatic"/>), so this only ever needs to
+/// 'w-%'". Best-effort: editing works on the tree from
+/// <see cref="Alerting.DeviceGroupRules.Parse"/>, so this only ever needs to
 /// be legible to a human, never round-trippable back into the original JSON
 /// or exhaustively correct for every jQuery QueryBuilder operator LibreNMS
 /// could theoretically produce.

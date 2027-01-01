@@ -771,12 +771,26 @@ internal sealed class DeviceGroupsApi : IDeviceGroupsApi
     public DeviceGroupsApi(ILibreNmsTransport transport) => _transport = transport;
 
     public Task<IReadOnlyList<DeviceGroup>> ListAsync(CancellationToken cancellationToken = default)
-        => _transport.GetCollectionAsync<DeviceGroup>("devicegroups", "groups", cancellationToken);
+        => ListGroupsAsync("devicegroups", cancellationToken);
 
     public Task<IReadOnlyList<DeviceGroup>> ListForDeviceAsync(int deviceId, CancellationToken cancellationToken = default)
     {
         var url = "devices/" + deviceId.ToString(CultureInfo.InvariantCulture) + "/groups";
-        return _transport.GetCollectionAsync<DeviceGroup>(url, "groups", cancellationToken);
+        return ListGroupsAsync(url, cancellationToken);
+    }
+
+    /// <summary>LibreNMS answers "No device groups found" with a 404, which means none, not a missing route (#220).</summary>
+    private async Task<IReadOnlyList<DeviceGroup>> ListGroupsAsync(string url, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _transport.GetCollectionAsync<DeviceGroup>(url, "groups", cancellationToken).ConfigureAwait(false);
+        }
+        catch (LibreNmsApiException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound
+            && ex.ServerMessage?.StartsWith("No device groups found", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            return Array.Empty<DeviceGroup>();
+        }
     }
 
     public async Task<IReadOnlyDictionary<int, IReadOnlyList<string>>> GetMembershipByDeviceAsync(CancellationToken cancellationToken = default)
@@ -870,7 +884,7 @@ internal sealed class DeviceGroupsApi : IDeviceGroupsApi
         var request = new DeviceGroupWriteRequest
         {
             Name = name,
-            Description = description,
+            Description = description ?? string.Empty,
             Devices = deviceIds.ToArray(),
         };
 
@@ -882,13 +896,73 @@ internal sealed class DeviceGroupsApi : IDeviceGroupsApi
         var url = "devicegroups/" + Uri.EscapeDataString(currentName);
         var request = new DeviceGroupWriteRequest
         {
-            Name = newName,
-            Description = description,
+            Name = NewName(currentName, newName),
+            Description = description ?? string.Empty,
             Devices = deviceIds.ToArray(),
         };
 
         using var _ = await _transport.SendAsync(HttpMethod.Patch, url, body: request, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
+
+    public async Task<int?> CreateDynamicAsync(string name, string? description, AlertConditionNode rules, CancellationToken cancellationToken = default)
+    {
+        var request = new DeviceGroupWriteRequest
+        {
+            Name = name,
+            Description = description ?? string.Empty,
+            Type = "dynamic",
+            Rules = RulesJson(rules),
+        };
+
+        using var answer = await _transport.SendAsync(HttpMethod.Post, "devicegroups", body: request, cancellationToken: cancellationToken).ConfigureAwait(false);
+        return answer.RootElement.TryGetProperty("id", out var id) && id.ValueKind == System.Text.Json.JsonValueKind.Number && id.TryGetInt32(out var value) ? value : null;
+    }
+
+    public async Task UpdateDynamicAsync(DeviceGroup group, string newName, string? description, AlertConditionNode? rules, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(group);
+        var request = new DeviceGroupWriteRequest
+        {
+            Name = NewName(group.Name, newName),
+            Description = description ?? string.Empty,
+
+            // LibreNMS wants the rules whenever the type is sent, so without them it stays out too.
+            Type = rules is null ? null : "dynamic",
+            Rules = rules is null ? null : RulesJson(rules),
+        };
+
+        // By id: a name of digits is read as an id, and one with a slash matches no route.
+        using var _ = await _transport.SendAsync(HttpMethod.Patch, GroupUrl(group.Id), body: request, cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    public Task AddDevicesAsync(int groupId, IReadOnlyCollection<int> deviceIds, CancellationToken cancellationToken = default)
+        => ChangeDevicesAsync(HttpMethod.Post, groupId, deviceIds, cancellationToken);
+
+    public Task RemoveDevicesAsync(int groupId, IReadOnlyCollection<int> deviceIds, CancellationToken cancellationToken = default)
+        => ChangeDevicesAsync(HttpMethod.Delete, groupId, deviceIds, cancellationToken);
+
+    private async Task ChangeDevicesAsync(HttpMethod method, int groupId, IReadOnlyCollection<int> deviceIds, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(deviceIds);
+        if (deviceIds.Count == 0)
+        {
+            return;
+        }
+
+        var request = new DeviceGroupMembersRequest { Devices = deviceIds.Distinct().ToArray() };
+        using var _ = await _transport.SendAsync(method, GroupUrl(groupId) + "/devices", body: request, cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    private static string GroupUrl(int groupId) => "devicegroups/" + groupId.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>Null, so not sent, for a name that stays: LibreNMS's uniqueness check doesn't leave out the group being edited.</summary>
+    private static string? NewName(string currentName, string newName)
+        => string.Equals(currentName, newName, StringComparison.Ordinal) ? null : newName;
+
+    private static string RulesJson(AlertConditionNode rules)
+        => Alerting.DeviceGroupRules.IsComplete(rules)
+            ? Alerting.DeviceGroupRules.ToJson(rules)
+            : throw new ArgumentException("Every group of conditions needs at least one: LibreNMS matches every device to an empty one.", nameof(rules));
 
     public async Task DeleteAsync(string name, CancellationToken cancellationToken = default)
     {
@@ -904,18 +978,38 @@ internal sealed class DeviceGroupsApi : IDeviceGroupsApi
     }
 }
 
-/// <summary>Body for creating/updating a static device group - always sends "type": "static" since this app has no UI for a dynamic group's rules.</summary>
+/// <summary>
+/// Body for creating or updating a device group. Members left null aren't
+/// sent: LibreNMS keeps what an update leaves out. The description is never
+/// null, which an update refuses.
+/// </summary>
 internal sealed class DeviceGroupWriteRequest
 {
     [System.Text.Json.Serialization.JsonPropertyName("name")]
-    public string Name { get; set; } = string.Empty;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Name { get; set; }
 
     [System.Text.Json.Serialization.JsonPropertyName("desc")]
-    public string? Description { get; set; }
+    public string Description { get; set; } = string.Empty;
 
     [System.Text.Json.Serialization.JsonPropertyName("type")]
-    public string Type { get; set; } = "static";
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Type { get; set; } = "static";
 
+    /// <summary>A static group's members.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("devices")]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int[]? Devices { get; set; }
+
+    /// <summary>A dynamic group's condition tree, as a JSON string rather than an object.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("rules")]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Rules { get; set; }
+}
+
+/// <summary>Body for adding devices to a static group or taking them out.</summary>
+internal sealed class DeviceGroupMembersRequest
+{
     [System.Text.Json.Serialization.JsonPropertyName("devices")]
     public int[] Devices { get; set; } = Array.Empty<int>();
 }

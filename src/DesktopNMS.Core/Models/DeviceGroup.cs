@@ -21,9 +21,10 @@ public sealed class DeviceGroup
     public string? Type { get; set; }
 
     /// <summary>
-    /// A dynamic group's query-builder condition, shown as raw/unparsed JSON
-    /// for read-only display only (no editor - see
-    /// <see cref="IsEditableAsStatic"/>). LooseStringConverter because this
+    /// A dynamic group's query-builder condition, as raw JSON:
+    /// <see cref="Alerting.DeviceGroupRules.Parse"/> reads it as a tree to
+    /// edit, and <see cref="DeviceGroupRuleFormatter"/> as text to show.
+    /// LooseStringConverter because this
     /// arrives as a nested JSON object, not a string - confirmed against a
     /// live instance, same shape mismatch as <see cref="Device.Location"/>'s
     /// geocoding object. LibreNMS's older "pattern" field is superseded by
@@ -37,11 +38,13 @@ public sealed class DeviceGroup
     /// <summary>
     /// True only when this app can positively confirm the group is a plain
     /// static (explicit device-list) group - never inferred from an absent
-    /// or unrecognised <see cref="Type"/>. This app can only create/edit
-    /// static groups (a dynamic group's rules are a full query-builder blob,
-    /// out of scope), so anything ambiguous stays read-only rather than risk
-    /// overwriting a dynamic group's rules with a static-shaped update.
+    /// or unrecognised <see cref="Type"/>, so a static-shaped update never
+    /// overwrites a dynamic group's rules.
     /// </summary>
     [JsonIgnore]
     public bool IsEditableAsStatic => string.Equals(Type, "static", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>True only when the server says LibreNMS fills this group by rule - as strict as <see cref="IsEditableAsStatic"/>, for the same reason.</summary>
+    [JsonIgnore]
+    public bool IsDynamic => string.Equals(Type, "dynamic", StringComparison.OrdinalIgnoreCase);
 }

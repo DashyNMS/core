@@ -1,0 +1,10 @@
+{ "status": "ok", "groups": [
+  { "id": 16, "name": "Switches", "desc": "", "type": "dynamic", "rules": { "condition": "OR", "rules": [
+      { "id": "devices.os", "field": "devices.os", "type": "string", "input": "text", "operator": "in", "value": "ios,iosxe", "valid": true },
+      { "condition": "AND", "rules": [
+          { "id": "devices.type", "field": "devices.type", "type": "string", "input": "text", "operator": "equal", "value": "network", "valid": true },
+          { "id": "devices.purpose", "field": "devices.purpose", "type": "string", "input": "text", "operator": "is_null", "value": null, "valid": true }
+      ], "valid": true }
+  ], "valid": true, "joins": [] }, "pattern": null },
+  { "id": 18, "name": "Site/A", "desc": null, "type": "static", "rules": null, "pattern": null }
+], "count": 2, "message": "Found 2 device groups" }

@@ -774,6 +774,30 @@ public sealed class LibreNmsTransport : ILibreNmsTransport, IDisposable
         }
     }
 
+    /// <summary>
+    /// A message, or the ones a failed validation lists by field:
+    /// <c>{"name":["The name has already been taken."]}</c> (#220).
+    /// </summary>
+    private static string? MessageText(JsonElement message)
+    {
+        if (message.ValueKind == JsonValueKind.String)
+        {
+            return message.GetString();
+        }
+
+        if (message.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var texts = message.EnumerateObject()
+            .SelectMany(field => field.Value.ValueKind == JsonValueKind.Array ? field.Value.EnumerateArray() : Enumerable.Repeat(field.Value, 1))
+            .Where(text => text.ValueKind == JsonValueKind.String)
+            .Select(text => text.GetString());
+        var joined = string.Join(' ', texts);
+        return joined.Length > 0 ? joined : null;
+    }
+
     private static JsonDocument ParseEnvelope(HttpStatusCode statusCode, string content, string relativeUrl)
     {
         JsonDocument? document = null;
@@ -788,10 +812,9 @@ public sealed class LibreNmsTransport : ILibreNmsTransport, IDisposable
 
                 if (document.RootElement.ValueKind == JsonValueKind.Object)
                 {
-                    if (document.RootElement.TryGetProperty("message", out var messageElement)
-                        && messageElement.ValueKind == JsonValueKind.String)
+                    if (document.RootElement.TryGetProperty("message", out var messageElement))
                     {
-                        serverMessage = messageElement.GetString();
+                        serverMessage = MessageText(messageElement);
                     }
 
                     if (document.RootElement.TryGetProperty("status", out var statusElement)
