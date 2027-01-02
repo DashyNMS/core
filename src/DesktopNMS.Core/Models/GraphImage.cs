@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using DesktopNMS.Core.Api;
@@ -25,15 +26,18 @@ public enum GraphTargetKind
 
     /// <summary><c>/devices/{id}/graphs/health/{graph}/{sensorId}</c>.</summary>
     Sensor,
+
+    /// <summary><c>/portgroups/multiport/bits/{portIds}</c>: several ports' traffic together (#207).</summary>
+    Ports,
 }
 
 /// <summary>
-/// One graph to draw: a device's, one port's or one sensor's (#152). A value,
+/// One graph to draw: a device's, one port's, one sensor's (#152) or several ports' together (#207). A value,
 /// so a cache can tell two targets apart by comparing them.
 /// </summary>
 public sealed record GraphTarget
 {
-    private GraphTarget(GraphTargetKind kind, int deviceId, string graphType, string? ifName, int? sensorId)
+    private GraphTarget(GraphTargetKind kind, int deviceId, string graphType, string? ifName, int? sensorId, string? portIds = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(graphType);
         Kind = kind;
@@ -41,10 +45,12 @@ public sealed record GraphTarget
         GraphType = graphType;
         IfName = ifName;
         SensorId = sensorId;
+        PortIds = portIds;
     }
 
     public GraphTargetKind Kind { get; }
 
+    /// <summary>0 for <see cref="GraphTargetKind.Ports"/>, whose ports can be on any device.</summary>
     public int DeviceId { get; }
 
     /// <summary>"device_bits", "port_bits", "device_temperature".</summary>
@@ -56,6 +62,9 @@ public sealed record GraphTarget
     /// <summary>Only for <see cref="GraphTargetKind.Sensor"/>.</summary>
     public int? SensorId { get; }
 
+    /// <summary>LibreNMS's port ids in order, "4,17,203"; only for <see cref="GraphTargetKind.Ports"/>.</summary>
+    public string? PortIds { get; }
+
     public static GraphTarget Device(int deviceId, string graphName) => new(GraphTargetKind.Device, deviceId, graphName, null, null);
 
     public static GraphTarget Port(int deviceId, string ifName, string graphType)
@@ -65,6 +74,23 @@ public sealed record GraphTarget
     }
 
     public static GraphTarget Sensor(int deviceId, string graphName, int sensorId) => new(GraphTargetKind.Sensor, deviceId, graphName, null, sensorId);
+
+    /// <summary>
+    /// The combined traffic of several ports, such as a port group's: pass
+    /// <see cref="IPortGroupsApi.GetPortIdsAsync"/>, because LibreNMS's own
+    /// graph of a "port group" picks ports by their description instead.
+    /// LibreNMS refuses the graph when the account can't see one of the ports.
+    /// Before 26.12 it draws In and Out totals; from 26.12, each port stacked on the last.
+    /// </summary>
+    public static GraphTarget Ports(IEnumerable<int> portIds)
+    {
+        ArgumentNullException.ThrowIfNull(portIds);
+
+        // In one order, so the same ports are the same target to a cache.
+        var ids = string.Join(',', portIds.Distinct().Order().Select(id => id.ToString(CultureInfo.InvariantCulture)));
+        ArgumentException.ThrowIfNullOrEmpty(ids, nameof(portIds));
+        return new(GraphTargetKind.Ports, 0, "multiport_bits", null, null, ids);
+    }
 }
 
 /// <summary>

@@ -744,6 +744,102 @@ internal sealed class ArpApi : IArpApi
     }
 }
 
+/// <summary>Implementation of <see cref="IPortGroupsApi"/>.</summary>
+internal sealed class PortGroupsApi : IPortGroupsApi
+{
+    /// <summary>As <see cref="DeviceGroupsApi"/>'s: many groups don't all go in one burst.</summary>
+    private const int MaxConcurrency = 6;
+
+    private readonly ILibreNmsTransport _transport;
+
+    public PortGroupsApi(ILibreNmsTransport transport) => _transport = transport;
+
+    public Task<IReadOnlyList<PortGroup>> ListAsync(CancellationToken cancellationToken = default)
+        => NoneFound.AsEmpty(
+            _transport.GetCollectionAsync<PortGroup>("port_groups", "groups", cancellationToken),
+            System.Net.HttpStatusCode.NotFound,
+            "No port groups found");
+
+    public Task<IReadOnlyList<Port>> GetPortsAsync(int groupId, CancellationToken cancellationToken = default)
+        => PortsAsync(groupId, "?full=1", cancellationToken);
+
+    public async Task<IReadOnlyList<int>> GetPortIdsAsync(int groupId, CancellationToken cancellationToken = default)
+        => (await PortsAsync(groupId, string.Empty, cancellationToken).ConfigureAwait(false)).Select(p => p.PortId).ToArray();
+
+    public async Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> GetPortIdsByGroupAsync(IReadOnlyList<PortGroup> groups, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(groups);
+        using var gate = new SemaphoreSlim(MaxConcurrency);
+        var reads = groups.Select(g => g.Id).Distinct().Select(async id =>
+        {
+            await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                return (Id: id, Ports: (IReadOnlyList<int>?)await GetPortIdsAsync(id, cancellationToken).ConfigureAwait(false));
+            }
+            catch (LibreNmsApiException ex) when (ex.IsPermissionDenied || ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                return (Id: id, Ports: null);
+            }
+            finally
+            {
+                gate.Release();
+            }
+        });
+
+        return (await Task.WhenAll(reads).ConfigureAwait(false)).Where(r => r.Ports is not null).ToDictionary(r => r.Id, r => r.Ports!);
+    }
+
+    public async Task<int?> CreateAsync(string name, string? description, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+
+        // LibreNMS reads desc without checking it was sent, so it always is.
+        var request = new Dictionary<string, string> { ["name"] = name, ["desc"] = description ?? string.Empty };
+        using var answer = await _transport.SendAsync(HttpMethod.Post, "port_groups", body: request, cancellationToken: cancellationToken).ConfigureAwait(false);
+        return answer.RootElement.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number && id.TryGetInt32(out var value) ? value : null;
+    }
+
+    public async Task<IReadOnlyList<int>> AddPortsAsync(int groupId, IReadOnlyCollection<int> portIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(portIds);
+        if (portIds.Count == 0)
+        {
+            return Array.Empty<int>();
+        }
+
+        var added = portIds.Except(await GetPortIdsAsync(groupId, cancellationToken).ConfigureAwait(false)).ToArray();
+        await ChangePortsAsync(groupId, "assign", added, cancellationToken).ConfigureAwait(false);
+        return added;
+    }
+
+    public Task RemovePortsAsync(int groupId, IReadOnlyCollection<int> portIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(portIds);
+        return ChangePortsAsync(groupId, "remove", portIds.Distinct().ToArray(), cancellationToken);
+    }
+
+    private async Task ChangePortsAsync(int groupId, string action, int[] portIds, CancellationToken cancellationToken)
+    {
+        if (portIds.Length == 0)
+        {
+            return;
+        }
+
+        var request = new Dictionary<string, int[]> { ["port_ids"] = portIds };
+        using var _ = await _transport.SendAsync(HttpMethod.Post, Route(groupId) + "/" + action, body: request, cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Always by id: LibreNMS reads a name made of digits as one.</summary>
+    private Task<IReadOnlyList<Port>> PortsAsync(int groupId, string query, CancellationToken cancellationToken)
+        => NoneFound.AsEmpty(
+            _transport.GetCollectionAsync<Port>(Route(groupId) + query, "ports", cancellationToken),
+            System.Net.HttpStatusCode.NotFound,
+            "No ports found in group " + groupId.ToString(CultureInfo.InvariantCulture));
+
+    private static string Route(int groupId) => "port_groups/" + groupId.ToString(CultureInfo.InvariantCulture);
+}
+
 /// <summary>Implementation of <see cref="IDeviceGroupsApi"/>.</summary>
 internal sealed class DeviceGroupsApi : IDeviceGroupsApi
 {
@@ -1452,14 +1548,15 @@ internal sealed class GraphsApi : IGraphsApi
         var route = target.Kind switch
         {
             // An ifName with a slash ("1/1/5", "Gi0/5") goes as %2F, which LibreNMS decodes (checked live).
-            GraphTargetKind.Port => $"ports/{Uri.EscapeDataString(target.IfName!)}/{Uri.EscapeDataString(target.GraphType)}",
-            GraphTargetKind.Sensor => string.Create(CultureInfo.InvariantCulture, $"graphs/health/{Uri.EscapeDataString(target.GraphType)}/{target.SensorId}"),
-            _ => Uri.EscapeDataString(target.GraphType),
+            GraphTargetKind.Port => $"devices/{target.DeviceId}/ports/{Uri.EscapeDataString(target.IfName!)}/{Uri.EscapeDataString(target.GraphType)}",
+            GraphTargetKind.Sensor => string.Create(CultureInfo.InvariantCulture, $"devices/{target.DeviceId}/graphs/health/{Uri.EscapeDataString(target.GraphType)}/{target.SensorId}"),
+            GraphTargetKind.Ports => "portgroups/multiport/bits/" + target.PortIds,
+            _ => $"devices/{target.DeviceId}/" + Uri.EscapeDataString(target.GraphType),
         };
         var from = Uri.EscapeDataString(range.ToFromParameter());
         var url = string.Create(
             CultureInfo.InvariantCulture,
-            $"devices/{target.DeviceId}/{route}?from={from}&width={width}&height={height}");
+            $"{route}?from={from}&width={width}&height={height}");
 
         if (range.ToToParameter() is { } to)
         {

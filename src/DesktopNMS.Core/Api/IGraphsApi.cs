@@ -108,6 +108,7 @@ public interface IGraphsApi
         {
             GraphTargetKind.Port => await GetPortSvgAsync(target.DeviceId, target.IfName!, target.GraphType, request.Range, request.Width, request.Height, cancellationToken, request.Legend).ConfigureAwait(false),
             GraphTargetKind.Sensor => await GetSensorSvgAsync(target.DeviceId, target.GraphType, target.SensorId!.Value, request.Range, request.Width, request.Height, cancellationToken, request.Legend).ConfigureAwait(false),
+            GraphTargetKind.Ports => throw new NotSupportedException("This client doesn't draw several ports together."),
             _ => await GetSvgAsync(target.DeviceId, target.GraphType, request.Range, request.Width, request.Height, cancellationToken, request.Legend).ConfigureAwait(false),
         };
         return new GraphImage(request, svg, request.Range, null);

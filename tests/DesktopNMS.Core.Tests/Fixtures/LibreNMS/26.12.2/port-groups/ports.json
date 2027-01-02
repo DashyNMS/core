@@ -1,0 +1,8 @@
+{
+  "status": "ok",
+  "ports": [
+    { "port_id": 101, "device_id": 11, "ifName": "Te1/1/1", "ifAlias": "core uplink", "ifSpeed": 10000000000, "ifOperStatus": "up", "ifAdminStatus": "up", "ifInOctets_rate": 1250000, "ifOutOctets_rate": 500000, "ifInErrors_rate": 0, "ifOutErrors_rate": 2, "ignore": 0, "disabled": 0, "deleted": 0, "pivot": { "port_group_id": 3, "port_id": 101 } },
+    { "port_id": 205, "device_id": 12, "ifName": "Te1/1/2", "ifAlias": "", "ifSpeed": 10000000000, "ifOperStatus": "down", "ifAdminStatus": "up", "ifInOctets_rate": 0, "ifOutOctets_rate": 0, "ifInErrors_rate": 0, "ifOutErrors_rate": 0, "ignore": 1, "disabled": 0, "deleted": 0, "pivot": { "port_group_id": 3, "port_id": 205 } }
+  ],
+  "count": 2
+}

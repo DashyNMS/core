@@ -443,6 +443,51 @@ public interface IVlansApi
     Task<IReadOnlyList<Vlan>> ListAsync(CancellationToken cancellationToken = default);
 }
 
+/// <summary>
+/// Port group endpoints (#207). LibreNMS has no route to rename or delete a
+/// port group, so neither is here: apps send people to its website for those.
+/// </summary>
+public interface IPortGroupsApi
+{
+    /// <summary>
+    /// GET /api/v0/port_groups. Every port group this account can see, or none -
+    /// LibreNMS answers that with a 404, so it isn't mistaken for a server
+    /// without the route, which still throws one.
+    /// </summary>
+    Task<IReadOnlyList<PortGroup>> ListAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// GET /api/v0/port_groups/{id}?full=1. The group's ports with their status,
+    /// traffic and errors; empty for a group without any, or whose ports this
+    /// account can't see. A group that has gone is a 404.
+    /// </summary>
+    Task<IReadOnlyList<Port>> GetPortsAsync(int groupId, CancellationToken cancellationToken = default);
+
+    /// <summary>As <see cref="GetPortsAsync"/>, with only the ports' ids, for a caller that already has every port.</summary>
+    Task<IReadOnlyList<int>> GetPortIdsAsync(int groupId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// <see cref="GetPortIdsAsync"/> for each group, with bounded concurrency,
+    /// by group id. A group LibreNMS refuses, or that went while this ran, is
+    /// left out rather than given as empty, so show it as unknown.
+    /// </summary>
+    Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> GetPortIdsByGroupAsync(IReadOnlyList<PortGroup> groups, CancellationToken cancellationToken = default);
+
+    /// <summary>POST /api/v0/port_groups. Creates an empty group and returns its id (null if the server doesn't say). A name in use is a 422 and a refusal a 403.</summary>
+    Task<int?> CreateAsync(string name, string? description, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// POST /api/v0/port_groups/{id}/assign, for the ports that aren't in the
+    /// group yet: LibreNMS fails the whole request over one that is, so the
+    /// group is read first. Returns the ids added, and sends nothing when
+    /// there are none.
+    /// </summary>
+    Task<IReadOnlyList<int>> AddPortsAsync(int groupId, IReadOnlyCollection<int> portIds, CancellationToken cancellationToken = default);
+
+    /// <summary>POST /api/v0/port_groups/{id}/remove. Takes these ports out and leaves the rest; one that isn't in the group is ignored.</summary>
+    Task RemovePortsAsync(int groupId, IReadOnlyCollection<int> portIds, CancellationToken cancellationToken = default);
+}
+
 /// <summary>Device group endpoints.</summary>
 public interface IDeviceGroupsApi
 {

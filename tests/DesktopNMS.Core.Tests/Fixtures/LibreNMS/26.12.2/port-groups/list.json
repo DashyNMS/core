@@ -1,0 +1,9 @@
+{
+  "status": "ok",
+  "groups": [
+    { "id": 3, "name": "Uplinks", "desc": "Every switch's way out" },
+    { "id": 4, "name": "2026", "desc": "" },
+    { "id": 5, "name": "Transit", "desc": null }
+  ],
+  "count": 3
+}

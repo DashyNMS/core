@@ -43,9 +43,10 @@ Core is published as the **`DashyNMS.Core`** package on GitHub Packages, for `ne
 GitHub Packages needs a login even for public packages: a token with `read:packages` (locally, `gh auth refresh -s read:packages`, then `gh auth token`; in GitHub Actions, `GITHUB_TOKEN` with `packages: read`).
 
 **Versions**
-- **Releases**, for example `2.2.0`, follow semver. A breaking change to the public API, or to anything saved in settings, is a major version.
-- **Edge packages**, `2.2.0-edge.N`, come from every commit to `main`, so an app can pin unreleased Core.
-- **Nightly packages**, `2.2.0-nightly.N`, come from `main` at 00:00 UTC when it has changed.
+- **Releases** are numbered by year: `27.1.0` is the first release of 2027, `27.2.0` the second, and `27.1.1` a fix to the first. Earlier releases, up to `2.1.0`, followed semver.
+- **Breaking changes** to the public API, or to anything saved in settings, can come in any release except a patch. The release notes then start with a Breaking section that says what to do, so read it before moving to a new release.
+- **Edge packages**, `27.1.0-edge.N`, come from every commit to `main`, so an app can pin unreleased Core.
+- **Nightly packages**, `27.1.0-nightly.N`, come from `main` at 00:00 UTC when it has changed.
 
 The assembly and namespaces are still `DesktopNMS.Core`; renaming them is [#1](https://github.com/DashyNMS/core/issues/1).
 
