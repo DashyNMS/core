@@ -59,8 +59,7 @@ internal sealed partial class DemoFleet
         var ports = PortsIn(ids.Split(',').Select(id => int.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : 0).ToArray());
         var total = ports.Sum(p => p.Speed * p.Load) / 1e9;
 
-        // The load only counts when there's no traffic: this one draws a flat line at nothing.
-        return _graphs.Traffic(width, height, Seed(ids), -0.25 / 0.6, (total, total * 0.42));
+        return _graphs.Traffic(width, height, Seed(ids), total > 0 ? 0 : DemoGraphs.NoTraffic, (total, total * 0.42));
     }
 
     private static int Size(IReadOnlyDictionary<string, string> query, string name, int fallback)
