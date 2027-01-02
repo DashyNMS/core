@@ -440,7 +440,8 @@ public sealed class PollerGroupMaintenance
                     changed |= result.Changed.Count > 0;
                 }
 
-                if (results.Any(r => r.Error is not null))
+                // Refused counts too: it can go once the person's own alert clears.
+                if (results.Any(r => !r.Succeeded))
                 {
                     left.AddRange(ours.Select(a => new PollerGroupAcknowledgement(a.Identity, notes[a.Identity])));
                 }

@@ -22,7 +22,7 @@ public static partial class MaintenanceNote
 
         var title = OneLine(string.IsNullOrWhiteSpace(request.Title) ? name : request.Title);
         var notes = OneLine(request.Notes);
-        var start = string.IsNullOrWhiteSpace(request.Start) ? string.Empty : $" from {request.Start}";
+        var start = string.IsNullOrWhiteSpace(request.Start) ? string.Empty : $" from {OneLine(request.Start)}";
         return $"Acknowledged from DashyNMS by maintenance window \"{title}\": {OneLine(covers)}, {Length(request.Duration)}{start}, "
             + ((MaintenanceBehavior)request.Behavior).ToDisplayString()
             + (notes.Length > 0 ? $". Notes: {notes}" : string.Empty);
@@ -52,7 +52,9 @@ public static partial class MaintenanceNote
             && actions.Zip(actions.Skip(1).Append(alertNote!.Length)).All(a => alertNote[a.First..a.Second].Contains(note, StringComparison.Ordinal));
     }
 
-    private static string OneLine(string? text) => Whitespace().Replace(text ?? string.Empty, " ").Trim();
+    /// <summary>On one line, and without anything that reads as one of LibreNMS's own "- Ack (name)" lines.</summary>
+    private static string OneLine(string? text)
+        => LastAction().Replace(Whitespace().Replace(text ?? string.Empty, " "), m => m.Value.Replace(" - ", " ", StringComparison.Ordinal)).Trim();
 
     /// <summary>"2 h 30 min" from LibreNMS's "2:30".</summary>
     private static string Length(string duration)

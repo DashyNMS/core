@@ -3,6 +3,7 @@ using System.Net;
 using System.Reflection;
 using System.Text;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using DesktopNMS.Core.Alerting;
 using DesktopNMS.Core.Api;
 using DesktopNMS.Core.Configuration;
@@ -368,6 +369,27 @@ public sealed class PollerGroupMaintenanceTests : IDisposable
     }
 
     [Fact]
+    public async Task One_that_cant_be_returned_without_a_persons_is_tried_again_once_theirs_clears()
+    {
+        // Two faults of one rule on one device, which LibreNMS only acts on together.
+        var alerts = await _server.Bristols();
+        _server.SameFaults = (alerts[0], alerts[1].Id);
+        await _server.Client.Alerts.AcknowledgeAsync(alerts[0].Id, "On my way there");
+        var service = _server.Create();
+        await service.StartAsync(Bristol, "Bristol", TwoHours, acknowledgeAlerts: true);
+
+        _server.Time.Now += TimeSpan.FromHours(2);
+        Assert.False(await service.CheckAsync());
+        Assert.All(await _server.Bristols(), a => Assert.True(a.IsAcknowledged));
+        Assert.Single(_server.Store.Load());
+
+        _server.Hidden.Add(alerts[0].Id);
+        Assert.True(await service.CheckAsync());
+        Assert.False((await _server.Alert(alerts[1].Id)).IsAcknowledged);
+        Assert.Empty(_server.Store.Load());
+    }
+
+    [Fact]
     public async Task Alerts_from_a_window_long_over_are_left_as_they_are()
     {
         var service = _server.Create();
@@ -428,6 +450,17 @@ public sealed class PollerGroupMaintenanceTests : IDisposable
         => Assert.Equal(
             "Acknowledged from DashyNMS by maintenance window " + expected,
             MaintenanceNote.For(new() { Title = title, Duration = duration, Start = start }, "device group Core switches", "Core switches"));
+
+    [Fact]
+    public void What_someone_types_cant_pass_for_an_acknowledgement()
+    {
+        var note = MaintenanceNote.For(new() { Title = "A - Ack (sam) b", Notes = "c\n- UnAck (sam) d", Start = "x\ny - Ack (sam)" }, "device e - Ack (sam)", "e");
+
+        Assert.Contains("\"A Ack (sam) b\"", note, StringComparison.Ordinal);
+        Assert.DoesNotContain("\n", note, StringComparison.Ordinal);
+        Assert.True(MaintenanceNote.IsLastAction("Sat - Ack (jo) " + note, note));
+        Assert.True(MaintenanceNote.IsOnlyAction("Sat - Ack (jo) " + note, note));
+    }
 
     [Theory]
     [InlineData(null, true)]
@@ -490,6 +523,9 @@ public sealed class PollerGroupMaintenanceTests : IDisposable
 
         public HashSet<int> Hidden { get; } = new();
 
+        /// <summary>An alert, and the id of another to report as the same rule on the same device.</summary>
+        public (Alert First, int Second)? SameFaults { get; set; }
+
         public ConcurrentQueue<JsonObject> Scheduled { get; } = new();
 
         public ConcurrentQueue<string> AlertWrites { get; } = new();
@@ -538,11 +574,22 @@ public sealed class PollerGroupMaintenanceTests : IDisposable
                     server.Scheduled.Enqueue(JsonNode.Parse(body!)!.AsObject());
                 }
 
+                if (server.SameFaults is not null)
+                {
+                    path = Regex.Replace(path, "alert_rule=[0-9]+&?", string.Empty);
+                }
+
                 var answer = responder.Respond(request.Method.Method, path, body);
-                if (path.Contains("/alerts?", StringComparison.Ordinal) && server.Hidden.Count > 0)
+                if (path.Contains("/alerts?", StringComparison.Ordinal) && (server.Hidden.Count > 0 || server.SameFaults is not null))
                 {
                     var json = JsonNode.Parse(answer.Body)!;
                     var shown = json["alerts"]!.AsArray().Where(a => !server.Hidden.Contains((int)a!["id"]!)).Select(a => a!.DeepClone()).ToArray();
+                    foreach (var row in shown.Where(a => (int)a["id"]! == server.SameFaults?.Second))
+                    {
+                        row["device_id"] = server.SameFaults!.Value.First.DeviceId;
+                        row["rule_id"] = server.SameFaults!.Value.First.RuleId;
+                    }
+
                     json["alerts"] = new JsonArray(shown);
                     return Answer(HttpStatusCode.OK, json.ToJsonString());
                 }
