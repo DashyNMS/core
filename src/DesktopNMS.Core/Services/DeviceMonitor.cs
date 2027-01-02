@@ -90,6 +90,7 @@ public sealed class DeviceMonitor : IDisposable
     private bool _disposed;
     private HashSet<int> _maintenanceIds = new();
     private DateTimeOffset? _lastMaintenanceScan;
+    private bool _maintenanceChanged;
 
     public DeviceMonitor(
         ILibreNmsClient client,
@@ -158,6 +159,18 @@ public sealed class DeviceMonitor : IDisposable
         _logger.LogInformation(
             "Device monitor started; polling every {Interval}s",
             _settings.Current.PollIntervalSeconds);
+    }
+
+    /// <summary>
+    /// Polls immediately and checks every device's maintenance again, however
+    /// recent the last scan. For after scheduling a window (#208): a plain
+    /// <see cref="RequestRefresh"/> reuses a scan from the last minute, so its
+    /// devices wouldn't show as in maintenance until a later poll.
+    /// </summary>
+    public void RequestMaintenanceRefresh()
+    {
+        Volatile.Write(ref _maintenanceChanged, true);
+        RequestRefresh();
     }
 
     /// <summary>Asks the loop to poll immediately rather than waiting for the timer.</summary>
@@ -271,7 +284,10 @@ public sealed class DeviceMonitor : IDisposable
             return _maintenanceIds;
         }
 
-        if (_lastMaintenanceScan is { } last && DateTimeOffset.UtcNow - last < MinimumMaintenanceRescanInterval)
+        // Read and cleared in one step, before scanning, so a window scheduled from here on gets another scan.
+        var changed = Interlocked.Exchange(ref _maintenanceChanged, false);
+
+        if (!changed && _lastMaintenanceScan is { } last && DateTimeOffset.UtcNow - last < MinimumMaintenanceRescanInterval)
         {
             return _maintenanceIds;
         }

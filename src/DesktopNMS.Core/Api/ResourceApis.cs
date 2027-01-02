@@ -238,20 +238,8 @@ internal sealed class DevicesApi : IDevicesApi
         return JsonSerializer.Deserialize<bool>(element.GetRawText(), LibreNmsJson.Options);
     }
 
-    public async Task<string> ScheduleMaintenanceAsync(int deviceId, DeviceMaintenanceRequest request, CancellationToken cancellationToken = default)
-    {
-        var url = "devices/" + deviceId.ToString(CultureInfo.InvariantCulture) + "/maintenance";
-        using var document = await _transport.SendAsync(HttpMethod.Post, url, body: request, cancellationToken: cancellationToken).ConfigureAwait(false);
-
-        // api_success_noresult puts the message at the envelope's top level
-        // ({"status":"ok","message":"..."}), unlike DiscoverAsync's endpoint.
-        if (document.RootElement.TryGetProperty("message", out var message) && message.GetString() is { Length: > 0 } text)
-        {
-            return text;
-        }
-
-        return "Maintenance scheduled.";
-    }
+    public Task<string> ScheduleMaintenanceAsync(int deviceId, DeviceMaintenanceRequest request, CancellationToken cancellationToken = default)
+        => MaintenanceScheduling.PostAsync(_transport, "devices", deviceId, request, cancellationToken);
 
     public Task<IReadOnlyList<AvailabilityWindow>> GetAvailabilityAsync(int deviceId, CancellationToken cancellationToken = default)
     {
@@ -793,6 +781,9 @@ internal sealed class DeviceGroupsApi : IDeviceGroupsApi
         }
     }
 
+    public Task<string> ScheduleMaintenanceAsync(int groupId, DeviceMaintenanceRequest request, CancellationToken cancellationToken = default)
+        => MaintenanceScheduling.PostAsync(_transport, "devicegroups", groupId, request, cancellationToken);
+
     public async Task<IReadOnlyDictionary<int, IReadOnlyList<string>>> GetMembershipByDeviceAsync(CancellationToken cancellationToken = default)
     {
         var groups = await ListAsync(cancellationToken).ConfigureAwait(false);
@@ -1014,6 +1005,29 @@ internal sealed class DeviceGroupMembersRequest
     public int[] Devices { get; set; } = Array.Empty<int>();
 }
 
+/// <summary>
+/// The one call behind scheduling maintenance for a device, a device group
+/// and a location (#208): LibreNMS takes the same body and answers the same
+/// way for all three. Always by id, because it reads a name made only of
+/// digits as an id.
+/// </summary>
+internal static class MaintenanceScheduling
+{
+    public static async Task<string> PostAsync(ILibreNmsTransport transport, string resource, int id, DeviceMaintenanceRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var url = resource + "/" + id.ToString(CultureInfo.InvariantCulture) + "/maintenance";
+        using var document = await transport.SendAsync(HttpMethod.Post, url, body: request, cancellationToken: cancellationToken).ConfigureAwait(false);
+
+        // api_success_noresult puts the message at the envelope's top level
+        // ({"status":"ok","message":"..."}), unlike DiscoverAsync's endpoint.
+        return document.RootElement.TryGetProperty("message", out var message) && message.GetString() is { Length: > 0 } text
+            ? text
+            : "Maintenance scheduled.";
+    }
+}
+
 /// <summary>Implementation of <see cref="ILocationsApi"/>.</summary>
 internal sealed class LocationsApi : ILocationsApi
 {
@@ -1056,6 +1070,9 @@ internal sealed class LocationsApi : ILocationsApi
 
         using var _ = await _transport.SendAsync(HttpMethod.Patch, url, body: request, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
+
+    public Task<string> ScheduleMaintenanceAsync(int locationId, DeviceMaintenanceRequest request, CancellationToken cancellationToken = default)
+        => MaintenanceScheduling.PostAsync(_transport, "locations", locationId, request, cancellationToken);
 
     public async Task DeleteAsync(int id, CancellationToken cancellationToken = default)
     {

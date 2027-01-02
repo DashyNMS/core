@@ -535,6 +535,21 @@ public interface IDeviceGroupsApi
     Task RemoveDevicesAsync(int groupId, IReadOnlyCollection<int> deviceIds, CancellationToken cancellationToken = default)
         => throw new NotSupportedException("This client doesn't take devices out of a group.");
 
+    /// <summary>
+    /// POST /api/v0/devicegroups/{id}/maintenance. Schedules one maintenance
+    /// window for the whole group and returns LibreNMS's confirmation. It
+    /// covers whatever devices the group holds while it's active, so one
+    /// that joins later is covered too, and LibreNMS accepts an empty group.
+    /// As for a device, a window can't be listed or ended through the API.
+    /// </summary>
+    /// <remarks>
+    /// A refusal is a 403. A group that has gone and a server without the
+    /// route are both a 404: only the first has a
+    /// <see cref="LibreNmsApiException.ServerMessage"/> naming the group.
+    /// </remarks>
+    Task<string> ScheduleMaintenanceAsync(int groupId, DeviceMaintenanceRequest request, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("This client doesn't schedule maintenance for a group.");
+
     /// <summary>DELETE /api/v0/devicegroups/{name}. Works for a group of either type - deleting does not require understanding its rules.</summary>
     Task DeleteAsync(string name, CancellationToken cancellationToken = default);
 }
@@ -564,6 +579,15 @@ public interface ILocationsApi
     /// changed after a location is created.
     /// </summary>
     Task UpdateAsync(int id, string name, double lat, double lng, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// POST /api/v0/locations/{id}/maintenance. Schedules one maintenance
+    /// window for every device at the location, with the same rules and
+    /// errors as <see cref="IDeviceGroupsApi.ScheduleMaintenanceAsync"/>. A
+    /// location this account can't see is a 404, as one that has gone is.
+    /// </summary>
+    Task<string> ScheduleMaintenanceAsync(int locationId, DeviceMaintenanceRequest request, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("This client doesn't schedule maintenance for a location.");
 
     /// <summary>DELETE /api/v0/locations/{id}.</summary>
     Task DeleteAsync(int id, CancellationToken cancellationToken = default);
