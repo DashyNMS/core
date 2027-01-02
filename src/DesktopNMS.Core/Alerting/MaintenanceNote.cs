@@ -31,13 +31,13 @@ public static partial class MaintenanceNote
     /// <summary>
     /// Whether the last thing done to an alert was acknowledging it with
     /// <paramref name="note"/>. LibreNMS adds a line for each acknowledgement and
-    /// un-acknowledgement ("… - Ack (name) …", "… - UnAck (name) …"). One with
-    /// no such line, because its note was cleared or edited, can't say
-    /// otherwise, so it's true.
+    /// un-acknowledgement ("… - Ack (name) …", "… - UnAck (name) …"). One whose
+    /// note someone has rewritten is theirs now. An empty note says nothing about
+    /// anyone, so it's true.
     /// </summary>
     internal static bool IsLastAction(string? alertNote, string note)
-        => LastAction().Match(alertNote ?? string.Empty) is not { Success: true } last
-            || alertNote![last.Index..].Contains(note, StringComparison.Ordinal);
+        => string.IsNullOrWhiteSpace(alertNote)
+            || (LastAction().Match(alertNote) is { Success: true } last && alertNote[last.Index..].Contains(note, StringComparison.Ordinal));
 
     /// <summary>
     /// Whether acknowledging it with <paramref name="note"/> is all that has ever

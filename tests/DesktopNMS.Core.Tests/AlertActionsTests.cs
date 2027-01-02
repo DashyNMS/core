@@ -299,30 +299,34 @@ public class AlertActionsTests
 
         private Task Write(int id, AlertState state)
         {
-            Writes.Add(id);
-            if (FailWritesTo.Contains(id))
+            // Several devices' alerts are written at once.
+            lock (Writes)
             {
-                throw new LibreNmsApiException("Server error", HttpStatusCode.InternalServerError);
-            }
+                Writes.Add(id);
+                if (FailWritesTo.Contains(id))
+                {
+                    throw new LibreNmsApiException("Server error", HttpStatusCode.InternalServerError);
+                }
 
-            if (RecoverBeforeWrite)
-            {
-                Faults.ForEach(f => f.State = AlertState.Recovered);
-            }
+                if (RecoverBeforeWrite)
+                {
+                    Faults.ForEach(f => f.State = AlertState.Recovered);
+                }
 
-            var open = Faults.Where(f => f.State != AlertState.Recovered).ToList();
-            var targets = ActsPerEntity && open.Count <= (_maxEntities ?? 20)
-                ? open.Where(f => f.Id == id).ToList()
-                : open;
-            if (targets.Count == 0)
-            {
-                throw new LibreNmsApiException("No Alert by that ID", HttpStatusCode.NotFound, "No Alert by that ID");
-            }
+                var open = Faults.Where(f => f.State != AlertState.Recovered).ToList();
+                var targets = ActsPerEntity && open.Count <= (_maxEntities ?? 20)
+                    ? open.Where(f => f.Id == id).ToList()
+                    : open;
+                if (targets.Count == 0)
+                {
+                    throw new LibreNmsApiException("No Alert by that ID", HttpStatusCode.NotFound, "No Alert by that ID");
+                }
 
-            foreach (var target in targets)
-            {
-                target.State = state;
-                target.NoteCount++;
+                foreach (var target in targets)
+                {
+                    target.State = state;
+                    target.NoteCount++;
+                }
             }
 
             return Task.CompletedTask;

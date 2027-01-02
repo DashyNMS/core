@@ -390,6 +390,65 @@ public sealed class PollerGroupMaintenanceTests : IDisposable
     }
 
     [Fact]
+    public async Task Signing_in_to_another_server_part_way_keeps_it_for_its_own()
+    {
+        var service = _server.Create();
+        await service.StartAsync(Bristol, "Bristol", TwoHours, acknowledgeAlerts: true);
+        _server.AlertWrites.Clear();
+        _server.Refuse = (_, _) =>
+        {
+            _server.Settings.ServerUrl = "https://other.example.net/";
+            return false;
+        };
+
+        // Once while it lasts, once when it has ended.
+        foreach (var later in new[] { TimeSpan.Zero, TimeSpan.FromHours(2) })
+        {
+            _server.Settings.ServerUrl = "https://demo.example.net/";
+            _server.Time.Now += later;
+            Assert.False(await service.CheckAsync());
+            Assert.Empty(_server.AlertWrites);
+            Assert.Equal(2, Assert.Single(_server.Store.Load()).Acknowledged.Count);
+        }
+
+        _server.Refuse = null;
+        _server.Settings.ServerUrl = "https://demo.example.net/";
+        Assert.True(await service.CheckAsync());
+    }
+
+    [Fact]
+    public async Task A_device_that_has_left_the_group_still_gets_its_alerts_returned()
+    {
+        await _server.Create().StartAsync(Bristol, "Bristol", TwoHours, acknowledgeAlerts: true);
+        var run = _server.Store.Load()[0];
+        _server.Store.Save([run with { DeviceIds = [run.DeviceIds[0]] }]);
+
+        _server.Time.Now += TimeSpan.FromHours(2);
+        Assert.True(await _server.Create().CheckAsync());
+
+        Assert.All(await _server.Bristols(), a => Assert.False(a.IsAcknowledged));
+    }
+
+    [Fact]
+    public async Task Cancelling_part_way_still_records_the_windows_already_made()
+    {
+        using var cancel = new CancellationTokenSource();
+        _server.Refuse = (method, _) =>
+        {
+            if (method == "POST")
+            {
+                cancel.Cancel();
+            }
+
+            return false;
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _server.Create().StartAsync(Bristol, "Bristol", TwoHours, acknowledgeAlerts: true, cancel.Token));
+
+        Assert.Equal(2, Assert.Single(_server.Store.Load()).ScheduledCount);
+    }
+
+    [Fact]
     public async Task Alerts_from_a_window_long_over_are_left_as_they_are()
     {
         var service = _server.Create();
@@ -464,7 +523,7 @@ public sealed class PollerGroupMaintenanceTests : IDisposable
 
     [Theory]
     [InlineData(null, true)]
-    [InlineData("Edited by hand", true)]
+    [InlineData("Edited by hand", false)]
     [InlineData("Sat - Ack (jo) ours", true)]
     [InlineData("Sat - Ack (jo) ours\nSun - UnAck (sam) no", false)]
     [InlineData("Sat - Ack (jo) ours\nSun - Ack (sam) mine", false)]

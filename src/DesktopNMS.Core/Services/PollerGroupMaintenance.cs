@@ -185,7 +185,7 @@ public sealed class PollerGroupMaintenance
             // LibreNMS starts a window on the minute.
             var now = _time.GetUtcNow();
             var endsAt = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMinute)) + length;
-            var (already, failed) = await ScheduleAsync(devices.Select(d => (d.DeviceId, d.BestName)).ToList(), request, cancellationToken).ConfigureAwait(false);
+            var (already, failed) = await ScheduleAsync(devices.Select(d => (d.DeviceId, d.BestName)).ToList(), request).ConfigureAwait(false);
 
             var run = new PollerGroupMaintenanceRun
             {
@@ -243,7 +243,7 @@ public sealed class PollerGroupMaintenance
                 Behavior = run.Request.Behavior,
                 Duration = string.Create(CultureInfo.InvariantCulture, $"{minutes / 60}:{minutes % 60:D2}"),
             };
-            var (already, failed) = await ScheduleAsync(run.Failed.Select(f => (f.DeviceId, f.Name)).ToList(), request, cancellationToken).ConfigureAwait(false);
+            var (already, failed) = await ScheduleAsync(run.Failed.Select(f => (f.DeviceId, f.Name)).ToList(), request).ConfigureAwait(false);
             Update(run, r => r with { AlreadyInMaintenance = [.. r.AlreadyInMaintenance, .. already], Failed = failed });
             await AcknowledgeAsync(groupId, cancellationToken).ConfigureAwait(false);
             return Find(groupId);
@@ -316,6 +316,12 @@ public sealed class PollerGroupMaintenance
         try
         {
             var open = (await _client.Alerts.ListAsync(AlertQuery.Open, cancellationToken).ConfigureAwait(false)).ToDictionary(a => a.Identity);
+
+            // Signed in to another server meanwhile: that list isn't this run's.
+            if (!IsHere(run))
+            {
+                return false;
+            }
 
             // Forget what has cleared, or someone has since changed. One they
             // returned to active is theirs to watch, so it's not acknowledged again.
@@ -402,6 +408,11 @@ public sealed class PollerGroupMaintenance
         if (_time.GetUtcNow() - run.EndsAt < GiveUpAfter)
         {
             var open = await _client.Alerts.ListAsync(AlertQuery.Open, cancellationToken).ConfigureAwait(false);
+            if (!IsHere(run))
+            {
+                return false;
+            }
+
             var notes = run.Acknowledged.DistinctBy(a => a.Alert).ToDictionary(a => a.Alert, a => a.Note);
             foreach (var missed in Unrecorded(run, open))
             {
@@ -411,8 +422,16 @@ public sealed class PollerGroupMaintenance
             bool IsOurs(Alert alert) => notes.TryGetValue(alert.Identity, out var note) && MaintenanceNote.IsLastAction(alert.Note, note);
             var why = $"Returned to active by DashyNMS: poller group {run.GroupName} is no longer in maintenance";
 
-            foreach (var group in open.Where(a => a.IsAcknowledged && run.DeviceIds.Contains(a.DeviceId)).GroupBy(a => a.Group()))
+            // A device may have left the group since an earlier window acknowledged its alerts.
+            var devices = run.DeviceIds.Concat(open.Where(a => notes.ContainsKey(a.Identity)).Select(a => a.DeviceId)).ToHashSet();
+            foreach (var group in open.Where(a => a.IsAcknowledged && devices.Contains(a.DeviceId)).GroupBy(a => a.Group()))
             {
+                // Ids mean something else on another server, so this run waits for its own.
+                if (!IsHere(run))
+                {
+                    return changed;
+                }
+
                 var ours = group.Where(IsOurs).ToList();
                 if (ours.Count == 0)
                 {
@@ -461,17 +480,20 @@ public sealed class PollerGroupMaintenance
         return changed;
     }
 
-    /// <summary>One window for each device that isn't in maintenance already; one failing doesn't stop the rest.</summary>
+    /// <summary>
+    /// One window for each device that isn't in maintenance already; one failing
+    /// doesn't stop the rest. It can't be cancelled part way: a window can't be
+    /// taken back, so each one has to end up recorded.
+    /// </summary>
     private async Task<(IReadOnlyList<int> Already, IReadOnlyList<PollerGroupDeviceFailure> Failed)> ScheduleAsync(
         IReadOnlyList<(int Id, string Name)> devices,
-        DeviceMaintenanceRequest request,
-        CancellationToken cancellationToken)
+        DeviceMaintenanceRequest request)
     {
         var already = new ConcurrentBag<int>();
         var failed = new ConcurrentBag<PollerGroupDeviceFailure>();
         await Parallel.ForEachAsync(
             devices,
-            new ParallelOptions { MaxDegreeOfParallelism = MaxConcurrentRequests, CancellationToken = cancellationToken },
+            new ParallelOptions { MaxDegreeOfParallelism = MaxConcurrentRequests },
             async (device, token) =>
             {
                 if (await IsInMaintenanceAsync(device.Id, token).ConfigureAwait(false))

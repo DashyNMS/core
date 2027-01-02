@@ -42,7 +42,16 @@ internal sealed partial class DemoFleet
             return Ok(new() { ["message"] = "No Alert by that ID" });
         }
 
-        var written = JsonNode.Parse(body.Length > 0 ? body : "{}") is JsonObject sent && sent["note"] is JsonValue text ? text.ToString() : string.Empty;
+        string written;
+        try
+        {
+            written = JsonNode.Parse(body.Length > 0 ? body : "{}") is JsonObject sent && sent["note"] is JsonValue text ? text.ToString() : string.Empty;
+        }
+        catch (JsonException)
+        {
+            return Fail(400, "We couldn't parse the provided json. Syntax error");
+        }
+
         var line = _time.GetUtcNow().UtcDateTime.ToString("ddd, d MMM yyyy HH:mm:ss", CultureInfo.InvariantCulture) + " - Ack (demo) " + written;
         var original = (string)alert.GetType().GetProperty("note")!.GetValue(alert)!;
         string Append(string note) => note.Length == 0 ? line : note + "\n" + line;
