@@ -98,6 +98,19 @@ public class GroupAndLocationMaintenanceTests
     }
 
     [Fact]
+    public async Task The_example_network_covers_the_devices_a_groups_rules_match()
+    {
+        using var demo = new Demo();
+        var groups = demo.Client.DeviceGroups;
+        var wireless = (await groups.ListAsync()).Single(g => g.Name == "Wireless");
+        var members = await groups.GetMemberDeviceIdsAsync(wireless.Id);
+
+        Assert.NotEmpty(members);
+        await groups.ScheduleMaintenanceAsync(wireless.Id, Hour);
+        Assert.Equal(members.Order(), await demo.InMaintenance());
+    }
+
+    [Fact]
     public async Task The_example_network_accepts_an_empty_group()
     {
         using var demo = new Demo();
