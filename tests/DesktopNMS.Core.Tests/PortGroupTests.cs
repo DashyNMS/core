@@ -143,11 +143,11 @@ public class PortGroupTests
         Assert.True(uplinks.Select(p => p.DeviceId).Distinct().Count() > 1);
         Assert.Contains("In", (await client.Graphs.GetImageAsync(new GraphImageRequest(GraphTarget.Ports(uplinks.Select(p => p.PortId)), GraphTimeRange.LastDay, 600, 200))).Svg, StringComparison.Ordinal);
 
-        // Ports that are all down draw level lines: every point after the move is at one height.
+        // Ports that are all down draw both lines along the axis, 34 up from the bottom.
         var down = await client.Graphs.GetImageAsync(new GraphImageRequest(GraphTarget.Ports(uplinks.Where(p => p.IfOperStatus == "down").Select(p => p.PortId)), GraphTimeRange.LastDay, 600, 200));
         var lines = Regex.Matches(down.Svg, "<path[^>]*stroke-linecap[^>]* d=\"([^\"]+)\"");
         Assert.NotEmpty(lines);
-        Assert.All(lines, l => Assert.Single(Regex.Matches(l.Groups[1].Value, @"[\d.]+[ ,]([\d.]+)").Select(m => m.Groups[1].Value).Distinct()));
+        Assert.All(lines, l => Assert.Equal("166", Assert.Single(Regex.Matches(l.Groups[1].Value, @"[\d.]+[ ,]([\d.]+)").Select(m => m.Groups[1].Value).Distinct())));
 
         var id = (await api.CreateAsync("Access points", null))!.Value;
         Assert.Equal("The name has already been taken.", (await Assert.ThrowsAsync<LibreNmsApiException>(() => api.CreateAsync("access POINTS", "x"))).ServerMessage);
