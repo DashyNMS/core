@@ -580,6 +580,37 @@ internal sealed class PortsApi : IPortsApi
             return Array.Empty<Port>();
         }
     }
+
+    public async Task<PortDescription> GetDescriptionAsync(int portId, CancellationToken cancellationToken = default)
+    {
+        // A port without one is an answer without the property.
+        using var answer = await _transport.SendAsync(HttpMethod.Get, DescriptionRoute(portId), cancellationToken: cancellationToken).ConfigureAwait(false);
+        return PortDescription.FromStored(
+            answer.RootElement.TryGetProperty("port_description", out var text) && text.ValueKind == JsonValueKind.String ? text.GetString() : null);
+    }
+
+    public Task SetDescriptionAsync(int portId, string description, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(description);
+        var text = description.Trim();
+        if (text.Length > PortDescription.MaxLength || PortDescription.IsReserved(text))
+        {
+            throw new ArgumentException("LibreNMS can't store this description.", nameof(description));
+        }
+
+        return WriteDescriptionAsync(portId, text, cancellationToken);
+    }
+
+    public Task ClearDescriptionAsync(int portId, CancellationToken cancellationToken = default)
+        => WriteDescriptionAsync(portId, string.Empty, cancellationToken);
+
+    private async Task WriteDescriptionAsync(int portId, string description, CancellationToken cancellationToken)
+    {
+        var request = new Dictionary<string, string> { ["description"] = description };
+        using var _ = await _transport.SendAsync(HttpMethod.Patch, DescriptionRoute(portId), body: request, cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    private static string DescriptionRoute(int portId) => "ports/" + portId.ToString(CultureInfo.InvariantCulture) + "/description";
 }
 
 /// <summary>Implementation of <see cref="IFdbApi"/>.</summary>
