@@ -21,7 +21,7 @@ Run `dotnet test DashyNMS.Core.slnx`. Also run the repository policy and securit
 [Repository standards](docs/REPOSITORY-STANDARDS.md). Report checks that were
 unavailable; platform-specific builds still require their own CI results.
 
-Explain what desktop, mobile and MCP consumers must do. Public contract changes need semver and migration review. Keep UI adapters outside Core.
+Explain what desktop, mobile and MCP consumers must do. Public contract changes need migration review, and a breaking one an entry under Breaking in the release notes; it can't go in a patch release. Keep UI adapters outside Core.
 
 Add release notes when users or consumers would notice the change. Published
 versions stay immutable. Project-owned material uses the MIT licence in

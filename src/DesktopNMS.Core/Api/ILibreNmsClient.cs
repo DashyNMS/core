@@ -37,6 +37,9 @@ public interface ILibreNmsClient
 
     IDeviceGroupsApi DeviceGroups { get; }
 
+    /// <summary>Groups of ports. A client of an app's own keeps building without it, and throws until it implements it.</summary>
+    IPortGroupsApi PortGroups => throw new NotSupportedException("This client doesn't read port groups.");
+
     ILocationsApi Locations { get; }
 
     IRoutingApi Routing { get; }

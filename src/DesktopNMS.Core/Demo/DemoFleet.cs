@@ -62,6 +62,7 @@ internal sealed partial class DemoFleet
         AddScaledActivity();
         AddParents();
         AddGroups();
+        AddPortGroups();
     }
 
     /// <summary>The device the screenshots open Device Details on.</summary>
@@ -358,6 +359,11 @@ internal sealed partial class DemoFleet
                 return group;
             }
 
+            if (parts[0] == "port_groups" && WritePortGroup(method, parts, body) is { } portGroup)
+            {
+                return portGroup;
+            }
+
             return Ok(new Dictionary<string, object?> { ["message"] = "ok" });
         }
 
@@ -443,6 +449,15 @@ internal sealed partial class DemoFleet
 
             case "devicegroups":
                 return GroupMembers(parts[1]);
+
+            case "port_groups" when parts.Length == 1:
+                return PortGroupList();
+
+            case "port_groups" when parts.Length == 2:
+                return PortGroupPorts(parts[1], query.TryGetValue("full", out var full) && full is not ("" or "0"));
+
+            case "portgroups" when parts.Length == 4 && parts[1] == "multiport" && parts[2] == "bits":
+                return Graph(PortsTraffic(parts[3], Size(query, "width", 600), Size(query, "height", 200)), query, legend: !(query.TryGetValue("legend", out var portsLegend) && portsLegend == "no"));
 
             case "resources" when parts.Length >= 2:
                 return parts[1] switch

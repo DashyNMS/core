@@ -27,6 +27,7 @@ public sealed class LibreNmsClient : ILibreNmsClient, IDisposable
         Networks = new IpNetworksApi(transport);
         Vlans = new VlansApi(transport);
         DeviceGroups = new DeviceGroupsApi(transport);
+        PortGroups = new PortGroupsApi(transport);
         Locations = new LocationsApi(transport);
         Routing = new RoutingApi(transport);
         PollerGroups = new PollerGroupsApi(transport);
@@ -61,6 +62,8 @@ public sealed class LibreNmsClient : ILibreNmsClient, IDisposable
     public IVlansApi Vlans { get; }
 
     public IDeviceGroupsApi DeviceGroups { get; }
+
+    public IPortGroupsApi PortGroups { get; }
 
     public ILocationsApi Locations { get; }
 

@@ -166,6 +166,25 @@ public class GraphImageTests
         Assert.Equal(others.Length + 1, others.Append(key).Distinct().Count());
     }
 
+    [Fact]
+    public async Task The_same_ports_in_any_order_are_one_graph()
+    {
+        var target = GraphTarget.Ports([205, 101, 205, 7]);
+        Assert.Equal(target, GraphTarget.Ports([7, 101, 205]));
+        Assert.NotEqual(target, GraphTarget.Ports([7, 101]));
+        Assert.Throws<ArgumentException>(() => GraphTarget.Ports([]));
+
+        var server = new GraphServer("26.12.2");
+        var image = await new GraphsApi(server).GetImageAsync(new GraphImageRequest(target, GraphTimeRange.Between(DateTimeOffset.FromUnixTimeSeconds(1000000), DateTimeOffset.FromUnixTimeSeconds(1086400)), 600, 200, Legend: false));
+
+        Assert.Equal("portgroups/multiport/bits/7,101,205?from=1000000&width=600&height=200&to=1086400&legend=no", Assert.Single(server.Requests));
+        Assert.Null(image.ComparedWith);
+    }
+
+    [Fact]
+    public async Task A_clients_own_graphs_say_they_cant_draw_ports_together()
+        => await Assert.ThrowsAsync<NotSupportedException>(() => ((IGraphsApi)new OldGraphs()).GetImageAsync(new GraphImageRequest(GraphTarget.Ports([1]), GraphTimeRange.LastDay, 600, 200)));
+
     private sealed class GraphServer(string? version, string svg = Traffic) : ILibreNmsTransport
     {
         public List<string> Requests { get; } = new();

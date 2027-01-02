@@ -21,6 +21,9 @@ internal sealed class DemoGraphs(TimeProvider time)
     internal const int Top = 10;
     internal const int Bottom = 34;
 
+    /// <summary>A load for ports that are all down: a flat line at nothing, where any other load has some noise.</summary>
+    internal const double NoTraffic = -1;
+
     // LibreNMS's own: port traffic (generic_bits), ping (icmp_perf), and the "mixed" palette's first colour.
     /// <param name="now">The device's traffic now, in and out, in Gb/s - so the graph ends where the legend says; null for a port graph.</param>
     public DemoChart Traffic(int width, int height, int seed, double load, (double In, double Out)? now = null)
@@ -35,8 +38,9 @@ internal sealed class DemoGraphs(TimeProvider time)
             outLevel = rates.Out / max / 0.6;
         }
 
-        var inbound = Series(seed, inLevel, 0.18);
-        var outbound = Series(seed + 7, outLevel, 0.12);
+        var idle = load == NoTraffic;
+        var inbound = idle ? new double[288] : Series(seed, inLevel, 0.18);
+        var outbound = idle ? new double[288] : Series(seed + 7, outLevel, 0.12);
         return new DemoChart(this, width, height, "bps", max, new[]
         {
             new Line(inbound, "#91B13C", "#006600", "In"),

@@ -52,14 +52,14 @@ Desktop and Mobile use the same `gt.config.json` settings and glossary for their
 
 ## Builds and releases
 
-Every DashyNMS repository builds the same way.
+Every DashyNMS repository builds the same way, and numbers its releases by year: `27.1.0` is the first of 2027, `27.2.0` the second, and `27.1.1` a fix to the first.
 
 | Workflow | When | Version |
 | --- | --- | --- |
 | **CI** (`ci.yml`) | every pull request, and first in each build below | none |
-| **Edge build** (`edge-build.yml`) | every commit to `main` | `2.2.0-edge.<build>` |
-| **Nightly build** (`nightly-build.yml`) | 00:00 UTC (GitHub may start it late) if `main` changed since the last nightly, or by hand | `2.2.0-nightly.<build>` |
-| **Release build** (`release-build.yml`) | a tag `v2.2.0` is pushed | `2.2.0` |
+| **Edge build** (`edge-build.yml`) | every commit to `main` | `27.1.0-edge.<build>` |
+| **Nightly build** (`nightly-build.yml`) | 00:00 UTC (GitHub may start it late) if `main` changed since the last nightly, or by hand | `27.1.0-nightly.<build>` |
+| **Release build** (`release-build.yml`) | a tag `v27.1.0` is pushed | `27.1.0` |
 | **CodeQL** and **Dependency submission** | as their names say | none |
 
 The three builds call `package.yml`, which packs `DashyNMS.Core`, attests its provenance and publishes it to GitHub Packages. `<build>` is the workflow's run number. A published version is never pushed over: if an edge or nightly publish fails part way, run the build again by hand. Check a package with `gh attestation verify <file> --repo DashyNMS/core`.
@@ -71,7 +71,7 @@ Renaming a workflow file starts its run number again from 1, which would repeat 
 **Releasing:** check that `docs/releases/<version>.md` reads well, then tag `main`'s newest commit and push only the tag:
 
 ```bash
-git tag v2.2.0 origin/main && git push origin v2.2.0
+git tag v27.1.0 origin/main && git push origin v27.1.0
 ```
 
 The tag has to match `<Version>` in `Directory.Build.props`. Don't create the release on GitHub first, because everyone watching would be told about an empty one: the build creates it at the end, with its [notes](#release-notes). Then raise `<Version>`, so later edge and nightly builds rank above the release.
@@ -79,7 +79,7 @@ The tag has to match `<Version>` in `Directory.Build.props`. Don't create the re
 If it fails there's no release:
 
 - **Nothing on `main` has to change:** run **Release build** by hand with the tag. The package, if it was already pushed from that commit, is kept after its provenance is checked.
-- **It needs a fix:** the tag has to be on `main`'s newest commit, so merge the fix, then move the tag: `git push --delete origin v2.2.0`, `git fetch origin`, `git tag -f v2.2.0 origin/main` and `git push origin v2.2.0`. If the package was already pushed, that version is used up: raise `<Version>` first.
+- **It needs a fix:** the tag has to be on `main`'s newest commit, so merge the fix, then move the tag: `git push --delete origin v27.1.0`, `git fetch origin`, `git tag -f v27.1.0 origin/main` and `git push origin v27.1.0`. If the package was already pushed, that version is used up: raise `<Version>` first.
 
 ### Release notes
 
@@ -117,7 +117,7 @@ The same standard as every DashyNMS repository: `type(scope): what changes, in p
 - **The description:** lower-case start, no full stop, under about 72 characters.
 - **Issues:** issue titles use the same form, worded as the result the fix delivers.
 - **PRs:** one issue per PR, squash-merged, with `Closes #NN` for completed work or `Refs #NN` for partial work in the description.
-- **Breaking changes:** add `!` after the type or scope.
+- **Breaking changes:** add `!` after the type or scope, and a line under `## Breaking` in the release notes. Any release can have one except a patch such as `27.1.1`.
 - **Release notes:** a change users would notice adds its line to `docs/releases/<version>.md` in the same PR. See [Release notes](#release-notes).
 
 Every PR says what desktop, mobile and MCP need to do about it.
