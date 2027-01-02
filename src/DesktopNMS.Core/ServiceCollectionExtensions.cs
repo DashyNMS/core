@@ -24,6 +24,8 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<ISettingsStore, SettingsStore>();
         services.AddSingleton<INotificationStateStore, NotificationStateStore>();
+        services.AddSingleton<IPollerGroupMaintenanceStore, PollerGroupMaintenanceStore>();
+        services.AddSingleton<Services.PollerGroupMaintenance>();
         services.AddSingleton(sp =>
         {
             var client = sp.GetRequiredService<ILibreNmsClient>();

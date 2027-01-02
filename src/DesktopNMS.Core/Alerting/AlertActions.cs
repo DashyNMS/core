@@ -162,6 +162,9 @@ public sealed class AlertActions
 {
     private static readonly IReadOnlyCollection<AlertState> OpenStates = new[] { AlertState.Active, AlertState.Acknowledged };
 
+    /// <summary>Enough to get through a site's alerts quickly without a burst against the server.</summary>
+    private const int MaxConcurrentWrites = 4;
+
     private readonly IAlertsApi _alerts;
     private readonly IAlertRulesApi _rules;
 
@@ -178,6 +181,70 @@ public sealed class AlertActions
     /// <summary>Returns every acknowledged fault for a device and rule to active.</summary>
     public Task<AlertActionResult> UnacknowledgeGroupAsync(AlertGroupKey group, string? note, CancellationToken cancellationToken = default)
         => GroupAsync(AlertActionKind.Unacknowledge, group, note, untilClear: false, cancellationToken);
+
+    /// <summary>
+    /// Acknowledges every open alert on <paramref name="deviceIds"/>, whatever
+    /// its rule or severity (#243). The whole list is read at most three times,
+    /// however many devices there are, rather than once for each group.
+    /// </summary>
+    /// <param name="skip">Groups to leave alone. LibreNMS may act on a whole group at once, so one fault can't be left out of it.</param>
+    public async Task<AlertActionResult> AcknowledgeDevicesAsync(
+        IReadOnlyCollection<int> deviceIds,
+        string? note,
+        bool untilClear = true,
+        IReadOnlyCollection<AlertGroupKey>? skip = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(deviceIds);
+
+        var devices = deviceIds.ToHashSet();
+        var skipped = skip?.ToHashSet() ?? [];
+        bool Wanted(Alert alert) => devices.Contains(alert.DeviceId) && !skipped.Contains(alert.Group());
+
+        var before = (await ReadOpenAsync(cancellationToken).ConfigureAwait(false)).Where(Wanted).ToList();
+        var source = SourceOf(before, AlertSource.Alert);
+        var pending = before.Where(a => !IsDone(AlertActionKind.Acknowledge, a)).ToList();
+        var alreadyDone = before.Where(a => IsDone(AlertActionKind.Acknowledge, a)).ToList();
+        if (pending.Count == 0)
+        {
+            return Result(AlertActionKind.Acknowledge, source, pending, alreadyDone, before, error: null);
+        }
+
+        // As for one group: a write for each, a look, then whatever LibreNMS keeps per entity.
+        var first = pending.DistinctBy(a => a.Group()).ToList();
+        var error = await WriteAllAsync(first, note, untilClear, cancellationToken).ConfigureAwait(false);
+        var after = await ReadOpenAsync(cancellationToken).ConfigureAwait(false);
+
+        var remaining = StillPending(AlertActionKind.Acknowledge, pending, after, first.Select(a => a.Identity).ToHashSet());
+        if (remaining.Count > 0)
+        {
+            // Even after a failure: that may have been another device.
+            error = await WriteAllAsync(remaining, note, untilClear, cancellationToken).ConfigureAwait(false) ?? error;
+            after = await ReadOpenAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return Result(AlertActionKind.Acknowledge, source, pending, alreadyDone, after, error);
+    }
+
+    /// <summary>Acknowledges several alerts, a few at a time, and returns the last failure.</summary>
+    private async Task<string?> WriteAllAsync(IReadOnlyList<Alert> alerts, string? note, bool untilClear, CancellationToken cancellationToken)
+    {
+        string? error = null;
+        await Parallel.ForEachAsync(
+            alerts,
+            new ParallelOptions { MaxDegreeOfParallelism = MaxConcurrentWrites, CancellationToken = cancellationToken },
+            async (alert, token) =>
+            {
+                if (await WriteAsync(AlertActionKind.Acknowledge, alert, note, untilClear, token).ConfigureAwait(false) is { } failed)
+                {
+                    Volatile.Write(ref error, failed);
+                }
+            }).ConfigureAwait(false);
+        return error;
+    }
+
+    private Task<IReadOnlyList<Alert>> ReadOpenAsync(CancellationToken cancellationToken)
+        => _alerts.ListAsync(new AlertQuery { States = OpenStates }, cancellationToken);
 
     /// <summary>
     /// Whether one fault can be acted on alone, from the rule and open faults

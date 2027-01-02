@@ -335,7 +335,7 @@ internal sealed partial class DemoFleet
         var parts = path["/api/v0/".Length..].Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries)
             .Select(Uri.UnescapeDataString).ToArray();
 
-        // Writes: accepted and forgotten, but for a device's parents, device groups and maintenance (see DemoFleet.Parents, DemoFleet.Groups and DemoFleet.Maintenance).
+        // Writes: accepted and forgotten, but for a device's parents, device groups, maintenance and acknowledgements (see DemoFleet.Parents, DemoFleet.Groups, DemoFleet.Maintenance and DemoFleet.Acknowledgements).
         if (method != "GET")
         {
             if (parts.Length == 3 && parts[0] == "devices" && parts[2] == "parents")
@@ -346,6 +346,11 @@ internal sealed partial class DemoFleet
             if (method == "POST" && parts.Length == 3 && parts[2] == "maintenance" && ScheduleMaintenance(parts[0], parts[1], body) is { } scheduled)
             {
                 return scheduled;
+            }
+
+            if (method == "PUT" && parts[0] == "alerts" && WriteAcknowledgement(parts, body) is { } acknowledged)
+            {
+                return acknowledged;
             }
 
             if (parts[0] == "devicegroups" && WriteGroup(method, parts, body) is { } group)
@@ -415,10 +420,10 @@ internal sealed partial class DemoFleet
                 var states = query.TryGetValue("state", out var s)
                     ? s.Split(',').Select(v => int.Parse(v, CultureInfo.InvariantCulture)).ToHashSet()
                     : new HashSet<int> { 1, 2 };
-                return Collection("alerts", _alerts.Where(a => states.Contains(StateOf(a)) || states.Contains(-1)));
+                return Collection("alerts", CurrentAlerts().Where(a => states.Contains(a["state"]!.GetValue<int>()) || states.Contains(-1)));
 
             case "alerts":
-                return Collection("alerts", _alerts.Where(a => IdOf(a).ToString(CultureInfo.InvariantCulture) == parts[1]));
+                return Collection("alerts", CurrentAlerts().Where(a => a["id"]!.GetValue<int>().ToString(CultureInfo.InvariantCulture) == parts[1]));
 
             case "rules" when parts.Length == 1:
                 return Collection("rules", _rules);

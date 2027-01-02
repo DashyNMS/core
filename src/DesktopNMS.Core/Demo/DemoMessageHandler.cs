@@ -16,10 +16,10 @@ public sealed class DemoMessageHandler(DemoResponder responder) : HttpMessageHan
         cancellationToken.ThrowIfCancellationRequested();
 
         // Most writes are forgotten, so their body isn't read: a failing stream can't turn
-        // the demo's success into an error. A device's parents, device groups and maintenance are kept, so those are.
+        // the demo's success into an error. A device's parents, device groups, maintenance and acknowledgements are kept, so those are.
         var path = request.RequestUri is { IsAbsoluteUri: true } uri ? uri.PathAndQuery : request.RequestUri?.OriginalString ?? "/";
         var route = path.Split('?')[0].TrimEnd('/');
-        var kept = route.EndsWith("/parents", StringComparison.Ordinal) || route.EndsWith("/maintenance", StringComparison.Ordinal) || route.StartsWith("/api/v0/devicegroups", StringComparison.Ordinal);
+        var kept = route.EndsWith("/parents", StringComparison.Ordinal) || route.EndsWith("/maintenance", StringComparison.Ordinal) || route.StartsWith("/api/v0/devicegroups", StringComparison.Ordinal) || route.StartsWith("/api/v0/alerts/", StringComparison.Ordinal);
         var body = request.Content is { } content && kept
             ? await content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false)
             : null;

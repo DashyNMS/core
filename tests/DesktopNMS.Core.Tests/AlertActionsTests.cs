@@ -54,6 +54,37 @@ public class AlertActionsTests
     }
 
     [Theory]
+    [InlineData(true, 4)]  // one write each
+    [InlineData(false, 1)] // the first covers the rest
+    public async Task Whole_devices_are_acknowledged_without_writing_a_fault_twice(bool perEntity, int writes)
+    {
+        var server = new FakeServer(perEntity, maxEntities: 20, faults: 4);
+
+        Assert.Empty((await Actions(server).AcknowledgeDevicesAsync([8], "checking")).Changed);
+        Assert.Empty((await Actions(server).AcknowledgeDevicesAsync([7], "checking", skip: [Cores])).Changed);
+        Assert.Empty(server.Writes);
+
+        var result = await Actions(server).AcknowledgeDevicesAsync([7, 8], "checking");
+
+        Assert.Equal(writes, server.Writes.Count);
+        Assert.Equal("Acknowledged 4 faults", result.Summary);
+        Assert.All(server.Faults, f => Assert.Equal(1, f.NoteCount));
+    }
+
+    [Fact]
+    public async Task One_fault_failing_doesnt_stop_the_rest_of_a_device()
+    {
+        var server = new FakeServer(perEntity: true, maxEntities: 20, faults: 4);
+        server.FailWritesTo.Add(server.Faults[0].Id);
+
+        var result = await Actions(server).AcknowledgeDevicesAsync([7], "checking");
+
+        Assert.Equal(3, result.Changed.Count);
+        Assert.Single(result.Unchanged);
+        Assert.NotNull(result.Error);
+    }
+
+    [Theory]
     [InlineData(true, 3, 4, false)]   // limit below the open count
     [InlineData(true, 4, 4, true)]    // equal
     [InlineData(true, 5, 4, true)]    // above
