@@ -90,7 +90,7 @@ public sealed class DeviceMonitor : IDisposable
     private bool _disposed;
     private HashSet<int> _maintenanceIds = new();
     private DateTimeOffset? _lastMaintenanceScan;
-    private volatile bool _maintenanceChanged;
+    private bool _maintenanceChanged;
 
     public DeviceMonitor(
         ILibreNmsClient client,
@@ -169,7 +169,7 @@ public sealed class DeviceMonitor : IDisposable
     /// </summary>
     public void RequestMaintenanceRefresh()
     {
-        _maintenanceChanged = true;
+        Volatile.Write(ref _maintenanceChanged, true);
         RequestRefresh();
     }
 
@@ -284,9 +284,8 @@ public sealed class DeviceMonitor : IDisposable
             return _maintenanceIds;
         }
 
-        // Cleared before scanning, so a window scheduled during the scan gets another.
-        var changed = _maintenanceChanged;
-        _maintenanceChanged = false;
+        // Read and cleared in one step, before scanning, so a window scheduled from here on gets another scan.
+        var changed = Interlocked.Exchange(ref _maintenanceChanged, false);
 
         if (!changed && _lastMaintenanceScan is { } last && DateTimeOffset.UtcNow - last < MinimumMaintenanceRescanInterval)
         {

@@ -145,6 +145,15 @@ public class GroupAndLocationMaintenanceTests
         Assert.Equal(HttpStatusCode.BadRequest, malformed.StatusCode);
     }
 
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("null")]
+    [InlineData("not json")]
+    [InlineData("""{"duration":"2"}""")]
+    [InlineData("""{"duration":"1:00","start":"tomorrow"}""")]
+    public void The_example_network_answers_a_malformed_request_with_a_400(string body)
+        => Assert.Equal(400, new DemoResponder().Respond("POST", "/api/v0/devicegroups/1/maintenance", body).Status);
+
     [Fact]
     public async Task A_window_just_scheduled_shows_without_waiting_for_the_next_scan()
     {
