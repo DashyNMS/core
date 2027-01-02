@@ -107,14 +107,16 @@ internal sealed partial class DemoFleet
         {
             "devices" => window.Id == device.Id,
             "locations" => _locations[device.Location].Id == window.Id,
-            _ => HoldsDevice(window.Id, device.Id),
+            _ => HoldsDevice(window.Id),
         });
 
-        bool HoldsDevice(int groupId, int deviceId)
+        bool HoldsDevice(int groupId)
         {
             lock (_groupsLock)
             {
-                return _groups.FirstOrDefault(g => g.Id == groupId) is { } group && MembersOf(group).Contains(deviceId);
+                // Only this device is tested: every device asks, so listing the members each time is slow in a large network.
+                return _groups.FirstOrDefault(g => g.Id == groupId) is { } group
+                    && (group.Rules is { } rules ? Matches(rules, device) : group.Devices.Contains(device.Id));
             }
         }
     }
