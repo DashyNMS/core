@@ -48,6 +48,9 @@ public static class AppPaths
     /// <summary>Alert ids and states already notified about, so a restart is quiet.</summary>
     public static string NotificationStateFile => Path.Combine(DataDirectory, "notified.json");
 
+    /// <summary>Poller groups put into maintenance from this device, and the alerts acknowledged for them (#243).</summary>
+    public static string PollerGroupMaintenanceFile => Path.Combine(DataDirectory, "poller-maintenance.json");
+
     public static string LogDirectory
     {
         get
