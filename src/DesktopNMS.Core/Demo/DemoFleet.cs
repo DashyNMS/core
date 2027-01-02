@@ -336,7 +336,7 @@ internal sealed partial class DemoFleet
         var parts = path["/api/v0/".Length..].Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries)
             .Select(Uri.UnescapeDataString).ToArray();
 
-        // Writes: accepted and forgotten, but for a device's parents, device groups, maintenance and acknowledgements (see DemoFleet.Parents, DemoFleet.Groups, DemoFleet.Maintenance and DemoFleet.Acknowledgements).
+        // Writes: accepted and forgotten, but for a device's parents, device and port groups, port descriptions, maintenance and acknowledgements (see DemoFleet.Parents, DemoFleet.Groups, DemoFleet.PortGroups, DemoFleet.PortDescriptions, DemoFleet.Maintenance and DemoFleet.Acknowledgements).
         if (method != "GET")
         {
             if (parts.Length == 3 && parts[0] == "devices" && parts[2] == "parents")
@@ -357,6 +357,11 @@ internal sealed partial class DemoFleet
             if (parts[0] == "devicegroups" && WriteGroup(method, parts, body) is { } group)
             {
                 return group;
+            }
+
+            if (method == "PATCH" && parts.Length == 3 && parts[0] == "ports" && parts[2] == "description")
+            {
+                return WriteDescription(parts[1], body);
             }
 
             if (parts[0] == "port_groups" && WritePortGroup(method, parts, body) is { } portGroup)
@@ -406,6 +411,9 @@ internal sealed partial class DemoFleet
             case "resources" when parts.Length >= 3 && parts[1] is "ip" or "fdb":
             case "resources" when parts.Length == 2 && parts[1] == "vlans":
                 return SearchRoute(parts);
+
+            case "ports" when parts.Length == 3 && parts[2] == "description":
+                return ReadDescription(parts[1]);
 
             case "ports" when parts.Length >= 2:
                 return PortRoute(parts, query);
@@ -1057,7 +1065,7 @@ internal sealed partial class DemoFleet
         ifIndex = p.Index,
         ifName = p.Name,
         ifDescr = p.Name,
-        ifAlias = p.Alias,
+        ifAlias = AliasNow(p),
         ifType = "ethernetCsmacd",
         ifSpeed = p.Speed,
         ifDuplex = "fullDuplex",

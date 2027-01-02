@@ -21,9 +21,25 @@ public sealed class Port
     [JsonPropertyName("ifDescr")]
     public string? IfDescr { get; set; }
 
-    /// <summary>The operator-set description, e.g. "uplink to core". Shown as a subtitle under the port's identity.</summary>
+    /// <summary>
+    /// The operator-set description, e.g. "uplink to core". Shown as a subtitle
+    /// under the port's identity. Null while <see cref="IsDescriptionAwaitingPoll"/>,
+    /// when LibreNMS holds "repoll" in its place.
+    /// </summary>
     [JsonPropertyName("ifAlias")]
-    public string? IfAlias { get; set; }
+    public string? IfAlias
+    {
+        get;
+        set
+        {
+            IsDescriptionAwaitingPoll = value == PortDescription.ClearedText;
+            field = IsDescriptionAwaitingPoll ? null : value;
+        }
+    }
+
+    /// <summary>The description was cleared in LibreNMS, which fills in the device's own at the next poll (#209).</summary>
+    [JsonIgnore]
+    public bool IsDescriptionAwaitingPoll { get; private set; }
 
     [JsonPropertyName("ifType")]
     public string? IfType { get; set; }

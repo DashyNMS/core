@@ -347,6 +347,32 @@ public interface IPortsApi
     /// An unlearned MAC (a 404 upstream) is returned as empty.
     /// </summary>
     Task<IReadOnlyList<Port>> FindByLearnedMacAsync(string mac, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// GET /api/v0/ports/{id}/description, read afresh for an editor (#209).
+    /// A refusal is a 403, a server without the route a 404, and a port that
+    /// has gone or can't be seen <see cref="PortDescription.IsPortUnavailable"/>.
+    /// </summary>
+    Task<PortDescription> GetDescriptionAsync(int portId, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("This client doesn't read a port's description.");
+
+    /// <summary>
+    /// PATCH /api/v0/ports/{id}/description. Changes LibreNMS only, never the
+    /// device, and stops LibreNMS replacing it from the device (#209). The text
+    /// is trimmed. Blank, longer than <see cref="PortDescription.MaxLength"/>
+    /// or <see cref="PortDescription.IsReserved"/> is an <see cref="ArgumentException"/>.
+    /// Fails as <see cref="GetDescriptionAsync"/> does.
+    /// </summary>
+    Task SetDescriptionAsync(int portId, string description, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("This client doesn't change a port's description.");
+
+    /// <summary>
+    /// PATCH /api/v0/ports/{id}/description with an empty one: LibreNMS fills in
+    /// the device's own at the next poll (#209). Until then the port is
+    /// <see cref="Port.IsDescriptionAwaitingPoll"/>. Fails as <see cref="GetDescriptionAsync"/> does.
+    /// </summary>
+    Task ClearDescriptionAsync(int portId, CancellationToken cancellationToken = default)
+        => throw new NotSupportedException("This client doesn't change a port's description.");
 }
 
 /// <summary>MAC address forwarding table (FDB) endpoints.</summary>

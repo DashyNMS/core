@@ -37,6 +37,9 @@ public enum ApiPermission
 
     /// <summary>Adding ports to a port group and taking them out - LibreNMS's API has no other change to one (#207).</summary>
     EditPortGroups,
+
+    /// <summary>Changing a port's description - LibreNMS's API has no other change to a port an app makes (#209).</summary>
+    EditPorts,
 }
 
 /// <summary>
@@ -82,6 +85,8 @@ public sealed class ApiPermissions
         (HttpMethod.Post, Route("port_groups"), ApiPermission.CreatePortGroups),
         (HttpMethod.Post, Route("port_groups/[^/]+/(assign|remove)"), ApiPermission.EditPortGroups),
 
+        (HttpMethod.Patch, Route("ports/[^/]+/description"), ApiPermission.EditPorts),
+
         (HttpMethod.Post, Route("locations"), ApiPermission.CreateLocations),
         (HttpMethod.Patch, Route("locations/[^/]+"), ApiPermission.EditLocations),
         (HttpMethod.Post, Route("locations/[^/]+/maintenance"), ApiPermission.EditLocations),
@@ -104,6 +109,7 @@ public sealed class ApiPermissions
         ApiPermission.EditLocations,
         ApiPermission.DeleteLocations,
         ApiPermission.EditPortGroups,
+        ApiPermission.EditPorts,
     };
 
     private readonly object _sync = new();
@@ -275,11 +281,17 @@ public sealed class ApiPermissions
     /// <see cref="IsCrashedPermissionCheck(HttpMethod, string, LibreNmsApiException)"/>,
     /// but only on a server that can still have that bug: LibreNMS 26.10.0
     /// fixed it (#9), and 26.12.0 for port groups, so there a 500 is just a failure, never "only admins can".
+    /// Nothing up to 26.12.2 fixes it for ports (#209).
     /// An unknown version keeps the old handling.
     /// </summary>
     public bool IsCrashedPermissionCheckOnThisServer(HttpMethod method, string relativeUrl, LibreNmsApiException exception)
         => IsCrashedPermissionCheck(method, relativeUrl, exception)
-           && !(For(method, relativeUrl) == ApiPermission.EditPortGroups ? ServerVersion >= PortGroupChecksSince : HasPerResourceChecks);
+           && For(method, relativeUrl) switch
+           {
+               ApiPermission.EditPorts => true,
+               ApiPermission.EditPortGroups => !(ServerVersion >= PortGroupChecksSince),
+               _ => !HasPerResourceChecks,
+           };
 
     /// <summary>LibreNMS 26.12.0 let the port group check run without a group; 26.11's source still wants one (#207).</summary>
     private static Version PortGroupChecksSince { get; } = new(26, 12, 0);
@@ -355,6 +367,7 @@ public sealed class ApiPermissions
         ApiPermission.DeleteLocations => "delete locations",
         ApiPermission.CreatePortGroups => "create port groups",
         ApiPermission.EditPortGroups => "add or remove ports in port groups",
+        ApiPermission.EditPorts => "change port descriptions",
         _ => "do this",
     };
 
